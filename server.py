@@ -49,6 +49,8 @@ else:
 
 def json_response(data):
     response.content_type = 'application/json; charset=utf-8'
+    response.set_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+    response.set_header('Pragma', 'no-cache')
     return json.dumps(data, ensure_ascii=False)
 
 @app.route('/')
@@ -243,8 +245,6 @@ def api_closing():
 def api_aftermarket():
     force = request.query.get('refresh', '0') == '1'
     try:
-        import importlib
-        importlib.reload(collector)
         data = collector.get_aftermarket_data(force_refresh=force)
         return json_response(data)
     except Exception as e:

@@ -1260,38 +1260,66 @@ def _parse_blog_aftermarket(log_no, profiles):
         print(f"Error parsing blog {log_no}: {e}")
     return None
 
+def _parse_kst_datetime(raw_time_str):
+    """ISO8601 문자열(UTC 등)을 한국시간(KST, UTC+9) datetime으로 변환"""
+    if not raw_time_str:
+        return None
+    try:
+        iso_clean = raw_time_str.strip().replace('Z', '+00:00')
+        dt = datetime.fromisoformat(iso_clean)
+        kst_tz = timezone(timedelta(hours=9))
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=kst_tz)
+        return dt.astimezone(kst_tz)
+    except Exception:
+        return None
+
 def _extract_aftermarket_date_int(c):
     """후보 객체에서 실제 거래일(YYYYMMDD) 정수 추출 (최신 거래일 절대 우선 비교용)"""
+    kst_tz = timezone(timedelta(hours=9))
+    now_kst = datetime.now(kst_tz)
+
+    rt = c.get('raw_time', '')
+    dt_kst = _parse_kst_datetime(rt)
+    pub_time = c.get('time', '')
+    m_pub = re.search(r'(\d{4})\s*[\.\-]\s*(\d{1,2})\s*[\.\-]\s*(\d{1,2})', pub_time)
+
+    ref_year = dt_kst.year if dt_kst else (int(m_pub.group(1)) if m_pub else now_kst.year)
+    ref_month = dt_kst.month if dt_kst else (int(m_pub.group(2)) if m_pub else now_kst.month)
+
     # 1. 제목에 명시된 날짜 확인 (예: '(11/10) 특징 상한가... / 에프터마켓 급등주') -> 절대 1순위
     title = c.get('title', '')
     m_title = re.search(r'\((\d{1,2})/(\d{1,2})\)', title)
     if m_title:
-        return 2026 * 10000 + int(m_title.group(1)) * 100 + int(m_title.group(2))
+        tm, td = int(m_title.group(1)), int(m_title.group(2))
+        ty = ref_year - 1 if (ref_month == 1 and tm == 12) else (ref_year + 1 if (ref_month == 12 and tm == 1) else ref_year)
+        return ty * 10000 + tm * 100 + td
     m_title_ko = re.search(r'(\d{1,2})월\s*(\d{1,2})일', title)
     if m_title_ko:
-        return 2026 * 10000 + int(m_title_ko.group(1)) * 100 + int(m_title_ko.group(2))
+        tm, td = int(m_title_ko.group(1)), int(m_title_ko.group(2))
+        ty = ref_year - 1 if (ref_month == 1 and tm == 12) else (ref_year + 1 if (ref_month == 12 and tm == 1) else ref_year)
+        return ty * 10000 + tm * 100 + td
 
-    # 2. 블로그 본문/시간 또는 발행 시간
-    pub_time = c.get('time', '')
-    m_pub = re.search(r'(\d{4})[\.\-](\d{1,2})[\.\-](\d{1,2})', pub_time)
+    # 2. 블로그 본문/시간 또는 발행 시간 (예: '2026. 12. 8. 22:22')
     if m_pub:
-        return int(m_pub.group(1)) * 10000 + int(m_pub.group(2)) * 100 + int(m_pub.group(3))
+        from datetime import date as dt_date
+        d_pub = dt_date(int(m_pub.group(1)), int(m_pub.group(2)), int(m_pub.group(3)))
+        m_hm = re.search(r'(\d{1,2}):(\d{2})', pub_time)
+        if m_hm and int(m_hm.group(1)) < 9:
+            d_pub = d_pub - timedelta(days=3 if d_pub.weekday() == 0 else 1)
+        return d_pub.year * 10000 + d_pub.month * 100 + d_pub.day
 
-    # 3. 텔레그램 메시지 발행 시각 분석
-    rt = c.get('raw_time', '')
-    m_rt = re.search(r'(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})', rt)
-    if m_rt:
-        y, m, d = int(m_rt.group(1)), int(m_rt.group(2)), int(m_rt.group(3))
-        hour = int(m_rt.group(4))
-        # 한국시간(KST) = UTC + 9
-        kst_hour = (hour + 9) % 24
-        # 장전(한국시간 오전 9시 이전)에 올라온 텔레그램 에프터마켓은 '전일' 거래일 데이터임!
-        from datetime import date as dt_date, timedelta as dt_timedelta
-        dt = dt_date(y, m, d)
-        if kst_hour < 9:
-            # 월요일 아침이면 금요일(-3일), 그 외는 전일(-1일)
-            dt = dt - dt_timedelta(days=3 if dt.weekday() == 0 else 1)
-        return dt.year * 10000 + dt.month * 100 + dt.day
+    # 3. 텔레그램 메시지 발행 시각 분석 (반드시 KST로 먼저 변환 후 날짜 계산!)
+    if dt_kst is not None:
+        d_kst = dt_kst.date()
+        # 주말 또는 장전(한국시간 오전 9시 이전)에 올라온 텔레그램 에프터마켓은 '직전 거래일' 데이터
+        if d_kst.weekday() == 5:
+            d_kst = d_kst - timedelta(days=1)
+        elif d_kst.weekday() == 6:
+            d_kst = d_kst - timedelta(days=2)
+        elif dt_kst.hour < 9:
+            d_kst = d_kst - timedelta(days=3 if d_kst.weekday() == 0 else 1)
+        return d_kst.year * 10000 + d_kst.month * 100 + d_kst.day
 
     # 4. log_no 기반 추정 (블로그 글 번호가 크면 최신)
     log_no = c.get('log_no', 0)
@@ -1385,22 +1413,30 @@ def get_aftermarket_data(force_refresh=False):
     profiles = load_jsr_profiles()
     candidates = []
 
-    # 1. 네이버 블로그 최신글 탐색 (최근 30개 글 대상 탐색으로 주말/연휴 글도 100% 포착)
+    # 1. 네이버 블로그 최신글 탐색 (최근 30개 글 중 애프터마켓 관련 최신 2~3개만 고속 파싱)
     try:
         api_url = 'https://blog.naver.com/PostTitleListAsync.naver?blogId=crioppstock&viewdate=&currentPage=1&categoryNo=0&parentCategoryNo=&countPerPage=30'
         req_b = urllib.request.Request(api_url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-        raw_b = urllib.request.urlopen(req_b, timeout=6).read().decode('ms949', errors='ignore')
+        raw_b = urllib.request.urlopen(req_b, timeout=8).read().decode('utf-8', errors='ignore')
         pattern = r'"logNo"\s*:\s*"(\d+)".*?"title"\s*:\s*"([^"]+)"'
+        blog_matches = []
         for m in re.finditer(pattern, raw_b):
             log_no = m.group(1)
             title = urllib.parse.unquote_plus(m.group(2))
-            if any(k in title for k in ['에프터마켓', '애프터마켓', '시간외']):
-                blog_candidate = _parse_blog_aftermarket(log_no, profiles)
-                if blog_candidate and (blog_candidate.get('rising') or blog_candidate.get('falling')):
-                    blog_candidate['title'] = title
-                    blog_candidate['source'] = f'네이버 블로그 ({title[:24]})'
-                    blog_candidate['log_no'] = int(log_no)
-                    candidates.append(blog_candidate)
+            if any(k in title for k in ['에프터마켓', '애프터마켓', '시간외', 'NXT']):
+                blog_matches.append((int(log_no), log_no, title))
+        blog_matches.sort(key=lambda x: x[0], reverse=True)
+        parsed_blog_cnt = 0
+        for log_no_int, log_no, title in blog_matches[:4]:
+            blog_candidate = _parse_blog_aftermarket(log_no, profiles)
+            if blog_candidate and (blog_candidate.get('rising') or blog_candidate.get('falling')):
+                blog_candidate['title'] = title
+                blog_candidate['source'] = f'네이버 블로그 ({title[:24]})'
+                blog_candidate['log_no'] = log_no_int
+                candidates.append(blog_candidate)
+                parsed_blog_cnt += 1
+                if parsed_blog_cnt >= 2:
+                    break
     except Exception as e:
         print(f"Blog crawl error: {e}")
 
@@ -1408,22 +1444,24 @@ def get_aftermarket_data(force_refresh=False):
     try:
         t_url = 'https://t.me/s/crioppstockfree'
         req_t = urllib.request.Request(t_url, headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'})
-        with urllib.request.urlopen(req_t, timeout=6) as resp:
+        with urllib.request.urlopen(req_t, timeout=8) as resp:
             html_t = resp.read().decode('utf-8', errors='ignore')
             soup_t = BeautifulSoup(html_t, 'html.parser')
             for wrap in reversed(soup_t.find_all('div', class_='tgme_widget_message_wrap')):
                 m_div = wrap.find('div', class_='tgme_widget_message_text')
                 if not m_div:
                     continue
-                txt = m_div.get_text()
+                txt = m_div.get_text('\n')
                 time_tag = wrap.find('time')
                 p_time = time_tag['datetime'] if time_tag and 'datetime' in time_tag.attrs else ''
+                meaningful_lines = [ln.strip() for ln in txt.splitlines() if ln.strip() and ln.strip() not in ('✅', '📌', '⚡', '⚡️')]
+                first_title = meaningful_lines[0] if meaningful_lines else '텔레그램 에프터마켓'
 
                 # [형태 1] 텔레그램 본문에 직접 특징주가 적힌 메시지
                 if ('에프터마켓' in txt or '애프터마켓' in txt) and ('(' in txt and '%' in txt):
                     t_cand = _parse_telegram_aftermarket(m_div, p_time, profiles)
                     if t_cand and (t_cand.get('rising') or t_cand.get('falling')):
-                        t_cand['title'] = txt.splitlines()[0] if txt else '텔레그램 에프터마켓'
+                        t_cand['title'] = first_title
                         t_cand['raw_time'] = p_time
                         candidates.append(t_cand)
 
@@ -1434,8 +1472,10 @@ def get_aftermarket_data(force_refresh=False):
                     if not any(c.get('log_no') == int(log_no) for c in candidates):
                         b_cand = _parse_blog_aftermarket(log_no, profiles)
                         if b_cand and (b_cand.get('rising') or b_cand.get('falling')):
-                            b_cand['title'] = txt.splitlines()[0] if txt else f'텔레그램 공유글 ({log_no})'
-                            b_cand['source'] = f'텔레그램 공유 블로그 ({p_time[:10] if p_time else "최신"})'
+                            dt_kst = _parse_kst_datetime(p_time)
+                            kst_date_label = dt_kst.strftime('%m/%d %H:%M') if dt_kst else '최신'
+                            b_cand['title'] = first_title
+                            b_cand['source'] = f'텔레그램 공유 블로그 ({kst_date_label})'
                             b_cand['raw_time'] = p_time
                             b_cand['log_no'] = int(log_no)
                             candidates.append(b_cand)
@@ -1447,9 +1487,9 @@ def get_aftermarket_data(force_refresh=False):
     if candidates:
         candidates.sort(key=lambda c: (
             _extract_aftermarket_date_int(c),                     # 1순위: 실제 거래일자 (최신 우선)
-            c.get('log_no', 0),                                   # 2순위: 블로그 글번호 (클수록 최신)
-            c.get('raw_time', ''),                                # 3순위: 텔레그램 발행 시각
-            len(c.get('rising', [])) + len(c.get('falling', []))  # 4순위: 종목 수
+            len(c.get('rising', [])) + len(c.get('falling', [])), # 2순위: 종목 수 (동일 날짜면 상세 데이터 우선)
+            c.get('log_no', 0),                                   # 3순위: 블로그 글번호 (클수록 최신)
+            c.get('raw_time', '')                                 # 4순위: 텔레그램 발행 시각
         ), reverse=True)
         chosen = candidates[0]
         print(f"[Aftermarket] 최신 후보 선정 완료: {_extract_aftermarket_date_int(chosen)} | {chosen.get('source')} | 상승 {len(chosen.get('rising',[]))}개, 하락 {len(chosen.get('falling',[]))}개")

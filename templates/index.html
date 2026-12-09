@@ -3431,8 +3431,8 @@
       const refreshIcon = document.getElementById('refreshIcon');
       if (refreshIcon) refreshIcon.classList.add('fa-spin');
       try {
-        const url = force ? '/api/aftermarket?refresh=1' : '/api/aftermarket';
-        const res = await fetch(url).then(r => r.json());
+        const url = force ? `/api/aftermarket?refresh=1&_t=${Date.now()}` : `/api/aftermarket?_t=${Date.now()}`;
+        const res = await fetch(url, { cache: 'no-store' }).then(r => r.json());
         if (res.status === 'ok') {
           aftermarketData = res;
           renderAftermarketView(res);
