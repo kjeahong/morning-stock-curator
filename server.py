@@ -68,6 +68,10 @@ def index():
             return f.read()
     return "Template not found."
 
+@app.route('/favicon.ico')
+def serve_favicon():
+    return static_file('favicon.svg', root=os.path.join(BASE_DIR, 'static'), mimetype='image/svg+xml')
+
 @app.route('/static/<filename:path>')
 def serve_static(filename):
     return static_file(filename, root=os.path.join(BASE_DIR, 'static'))
