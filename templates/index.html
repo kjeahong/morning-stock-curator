@@ -1034,7 +1034,7 @@
       </div>
       <div class="flex items-center justify-end gap-2 pt-1">
         <button onclick="closeAdminPinModal()" class="ctrl-pill !px-3.5 !py-2">취소</button>
-        <button onclick="submitAdminPin()" class="px-4 py-2 rounded-xl text-xs font-extrabold text-white" style="background:var(--accent);">잠금 해제</button>
+        <button id="btnAdminPinSubmit" onclick="submitAdminPin()" class="px-4 py-2 rounded-xl text-xs font-extrabold text-white transition" style="background:var(--accent);">잠금 해제</button>
       </div>
     </div>
   </div>
@@ -1515,8 +1515,14 @@
     async function submitAdminPin() {
       const input = document.getElementById('adminPinInput');
       const rememberEl = document.getElementById('adminPinRemember');
+      const btn = document.getElementById('btnAdminPinSubmit');
       const pin = (input ? input.value : '').trim();
       if (!pin) return;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '인증 확인 중...';
+        btn.style.opacity = '0.7';
+      }
       try {
         const res = await fetch('/api/admin/verify', {
           method: 'POST',
@@ -1538,6 +1544,12 @@
         }
       } catch (err) {
         showToast('연결 오류', 'PIN 인증 중 오류가 발생했습니다.', 3000, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '잠금 해제';
+          btn.style.opacity = '1';
+        }
       }
     }
 

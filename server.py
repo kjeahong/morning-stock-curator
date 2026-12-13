@@ -28,8 +28,10 @@ elif hasattr(sys.stderr, 'reconfigure'):
     except Exception:
         pass
 
+import hashlib
 import json
 import socket
+import urllib.error
 import urllib.request
 import webbrowser
 from threading import Timer
@@ -47,7 +49,53 @@ if getattr(sys, 'frozen', False):
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-ADMIN_PIN = os.environ.get('MSC_ADMIN_PIN') or os.environ.get('MIL_ADMIN_PIN') or '1234'
+ENV_ADMIN_PIN = (os.environ.get('MSC_ADMIN_PIN') or os.environ.get('MIL_ADMIN_PIN') or '').strip()
+ADMIN_PIN = ENV_ADMIN_PIN or '1234'
+MIL_VERIFY_URL = (os.environ.get('MIL_VERIFY_URL') or 'https://market-insight-lab.onrender.com/api/admin/verify').strip()
+_verified_pin_cache = {'hash': '', 'expires': 0.0}
+
+
+def verify_admin_pin(pin: str) -> bool:
+    pin = str(pin or '').strip()
+    if not pin:
+        return False
+    # 1) 환경변수에 기본값('1234')이 아닌 커스텀 PIN이 직접 설정된 경우 즉시 통과
+    if ENV_ADMIN_PIN and ENV_ADMIN_PIN != '1234' and pin == ENV_ADMIN_PIN:
+        return True
+    # 2) 최근 마켓 인사이트 랩 검증을 통과한 PIN 해시 캐시 확인 (10분 TTL, 평문 미저장)
+    pin_hash = hashlib.sha256(pin.encode('utf-8')).hexdigest()
+    now_ts = time.time()
+    if _verified_pin_cache['hash'] == pin_hash and now_ts < _verified_pin_cache['expires']:
+        return True
+    # 3) 자매 사이트(마켓 인사이트 랩) 실시간 PIN 검증 API와 직접 동기화
+    if MIL_VERIFY_URL:
+        try:
+            req = urllib.request.Request(
+                MIL_VERIFY_URL,
+                data=json.dumps({'pin': pin}).encode('utf-8'),
+                headers={
+                    'Content-Type': 'application/json',
+                    'User-Agent': 'MorningStockCurator-PinSync/1.0',
+                },
+                method='POST',
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                if resp.status == 200:
+                    body = json.loads(resp.read().decode('utf-8') or '{}')
+                    if body.get('ok') is True or body.get('valid') is True:
+                        _verified_pin_cache['hash'] = pin_hash
+                        _verified_pin_cache['expires'] = now_ts + 600
+                        return True
+                return False
+        except urllib.error.HTTPError as he:
+            # 마켓 인사이트 랩에서 명시적으로 불일치(401/403) 응답 시 기본값 폴백 차단
+            if he.code in (401, 403, 422):
+                return False
+        except Exception:
+            # 클라우드(Render) 환경에서는 기본값 '1234' 우회를 허용하지 않음
+            if os.environ.get('RENDER') and (not ENV_ADMIN_PIN or ENV_ADMIN_PIN == '1234'):
+                return False
+    return pin == str(ADMIN_PIN)
 
 def json_response(data):
     response.content_type = 'application/json; charset=utf-8'
@@ -284,7 +332,7 @@ def api_admin_verify():
     try:
         payload = request.json or {}
         pin = str(payload.get('pin') or '').strip()
-        if pin and pin == str(ADMIN_PIN):
+        if verify_admin_pin(pin):
             return json_response({'status': 'ok', 'valid': True})
         response.status = 403
         return json_response({'status': 'error', 'valid': False, 'message': '관리자 PIN이 일치하지 않습니다.'})
