@@ -12,6 +12,8 @@ import json
 import re
 import time
 import math
+import hashlib
+import email.utils
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -21,6 +23,45 @@ import sqlite3
 import requests
 from bs4 import BeautifulSoup
 import yfinance as yf
+
+KST_TZ = timezone(timedelta(hours=9))
+
+def now_kst():
+    """서버 OS 타임존(Render UTC 등)과 무관하게 항상 정확한 한국시간(KST, UTC+9) 반환"""
+    return datetime.now(KST_TZ)
+
+def _stable_news_id(prefix, title):
+    clean = re.sub(r'\s+', ' ', (title or '').strip())
+    digest = hashlib.sha1(clean.encode('utf-8')).hexdigest()[:14]
+    return f"{prefix}_{digest}"
+
+def _format_kst_time_fields(dt_kst, now_dt=None):
+    if now_dt is None:
+        now_dt = now_kst()
+    if dt_kst.tzinfo is None:
+        dt_kst = dt_kst.replace(tzinfo=KST_TZ)
+    else:
+        dt_kst = dt_kst.astimezone(KST_TZ)
+    if dt_kst > now_dt:
+        dt_kst = now_dt
+
+    age_sec = max(0, int((now_dt - dt_kst).total_seconds()))
+    if dt_kst.date() == now_dt.date():
+        clock_time = dt_kst.strftime('%H:%M')
+    else:
+        clock_time = dt_kst.strftime('%m/%d %H:%M')
+
+    if age_sec < 60:
+        rel_time = '방금 전'
+    elif age_sec < 3600:
+        rel_time = f'{age_sec // 60}분 전'
+    elif age_sec < 86400:
+        rel_time = f'{age_sec // 3600}시간 전'
+    else:
+        rel_time = dt_kst.strftime('%m/%d')
+
+    display_time = f'{clock_time} · {rel_time}'
+    return dt_kst, clock_time, rel_time, display_time, age_sec
 
 # 테마 분류 키워드 사전
 _jsr_profiles_cache = None
@@ -135,34 +176,63 @@ def tag_article(title, text=''):
     return tags if tags else ['📰 증시일반']
 
 def parse_time_str(time_str):
-    now = datetime.now()
+    now = now_kst()
     if not time_str:
-        return now, ''
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(now, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
     ts = time_str.strip()
-    
-    # 25분전
-    m_min = re.match(r'(\d+)분\s*전', ts)
+
+    if '방금' in ts:
+        dt = now - timedelta(seconds=15)
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
+    m_sec = re.search(r'(\d+)\s*초\s*전', ts)
+    if m_sec:
+        dt = now - timedelta(seconds=int(m_sec.group(1)))
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
+    m_min = re.search(r'(\d+)\s*분\s*전', ts)
     if m_min:
         dt = now - timedelta(minutes=int(m_min.group(1)))
-        return dt, f'{m_min.group(1)}분 전'
-        
-    # 2시간전
-    m_hr = re.match(r'(\d+)시간\s*전', ts)
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
+    m_hr = re.search(r'(\d+)\s*시간\s*전', ts)
     if m_hr:
         dt = now - timedelta(hours=int(m_hr.group(1)))
-        return dt, f'{m_hr.group(1)}시간 전'
-        
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
+    m_day = re.search(r'(\d+)\s*일\s*전', ts)
+    if m_day:
+        dt = now - timedelta(days=int(m_day.group(1)))
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
     # 네이버 형식: 2026.10.23. 오전 06:30
-    m_full = re.search(r'(\d{4})\.(\d{1,2})\.(\d{1,2})\.\s+(오전|오후)\s+(\d{1,2}):(\d{1,2})', ts)
+    m_full = re.search(r'(\d{4})\.(\d{1,2})\.(\d{1,2})\.\s*(오전|오후)\s*(\d{1,2}):(\d{1,2})', ts)
     if m_full:
         y, m, d, ap, h, mi = m_full.groups()
         h = int(h)
-        if ap == '오후' and h < 12: h += 12
-        elif ap == '오전' and h == 12: h = 0
-        dt = datetime(int(y), int(m), int(d), h, int(mi))
-        return dt, dt.strftime('%H:%M')
-        
-    return now, ts
+        if ap == '오후' and h < 12:
+            h += 12
+        elif ap == '오전' and h == 12:
+            h = 0
+        dt = datetime(int(y), int(m), int(d), h, int(mi), tzinfo=KST_TZ)
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
+    m_iso = re.search(r'(\d{4})[-.](\d{1,2})[-.](\d{1,2})\.?\s+(\d{1,2}):(\d{1,2})', ts)
+    if m_iso:
+        y, m, d, h, mi = m_iso.groups()
+        dt = datetime(int(y), int(m), int(d), int(h), int(mi), tzinfo=KST_TZ)
+        dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt, now)
+        return dt_kst, disp_t, clock_t, rel_t, age_s
+
+    dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(now, now)
+    return dt_kst, disp_t, clock_t, rel_t, age_s
 
 def get_market_indices():
     """야후 파이낸스 기반 주요 지수 및 환율/유가/금리 수집"""
@@ -270,17 +340,21 @@ def fetch_naver_breaking_news():
                 dt_el = it.select_one('.sa_text_datetime')
                 dt_raw = dt_el.text.strip() if dt_el else ''
                 
-                dt_obj, display_time = parse_time_str(dt_raw)
+                dt_obj, display_time, clock_time, rel_time, age_sec = parse_time_str(dt_raw)
                 tags = tag_article(title, lede)
 
                 articles.append({
-                    'id': f'naver_{abs(hash(title))}',
+                    'id': _stable_news_id('naver', title),
                     'title': title,
                     'lede': lede,
                     'link': link,
                     'source': press,
                     'origin': sec_name,
+                    'channel': 'naver',
+                    'clock_time': clock_time,
+                    'rel_time': rel_time,
                     'display_time': display_time,
+                    'age_sec': age_sec,
                     'timestamp': dt_obj.timestamp(),
                     'tags': tags,
                     'hour': dt_obj.hour
@@ -315,35 +389,43 @@ def fetch_google_rss_news():
                         title = parts[0]
                         press = parts[1]
                         
-                    # 시간 변환 (RFC 2822 to KST)
-                    try:
-                        # e.g. Fri, 23 Oct 2026 07:59:00 GMT
-                        dt_utc = datetime.strptime(pub_date[:25].strip(), '%a, %d %b %Y %H:%M:%S')
-                        dt_kst = dt_utc + timedelta(hours=9)
-                    except Exception:
-                        dt_kst = datetime.now()
+                    # 시간 변환 (RFC 2822 to KST — 서버 UTC 환경에서도 100% 정확한 시간차 계산)
+                    now_dt = now_kst()
+                    dt_kst = None
+                    if pub_date:
+                        try:
+                            parsed = email.utils.parsedate_to_datetime(pub_date.strip())
+                            if parsed.tzinfo is None:
+                                parsed = parsed.replace(tzinfo=timezone.utc)
+                            dt_kst = parsed.astimezone(KST_TZ)
+                        except Exception:
+                            dt_kst = None
+                    if dt_kst is None:
+                        try:
+                            dt_utc = datetime.strptime(pub_date[:25].strip(), '%a, %d %b %Y %H:%M:%S').replace(tzinfo=timezone.utc)
+                            dt_kst = dt_utc.astimezone(KST_TZ)
+                        except Exception:
+                            # 파싱 실패 시 실시간 속보를 덮지 않도록 3시간 전으로 보수적 폴백
+                            dt_kst = now_dt - timedelta(hours=3)
 
-                    now = datetime.now()
-                    diff = now - dt_kst
-                    if diff.total_seconds() < 3600:
-                        display_time = f'{max(1, int(diff.total_seconds() // 60))}분 전'
-                    elif diff.total_seconds() < 86400:
-                        display_time = dt_kst.strftime('%H:%M')
-                    else:
-                        display_time = '어제'
+                    dt_kst, clock_time, rel_time, display_time, age_sec = _format_kst_time_fields(dt_kst, now_dt)
 
                     tags = tag_article(title, '')
                     if category_label == '미증시/월가' and '🇺🇸 미증시/매크로' not in tags:
                         tags.insert(0, '🇺🇸 미증시/매크로')
 
                     articles.append({
-                        'id': f'rss_{abs(hash(title))}',
+                        'id': _stable_news_id('rss', title),
                         'title': title,
                         'lede': '',
                         'link': link,
                         'source': press,
                         'origin': category_label,
+                        'channel': 'rss',
+                        'clock_time': clock_time,
+                        'rel_time': rel_time,
                         'display_time': display_time,
+                        'age_sec': age_sec,
                         'timestamp': dt_kst.timestamp(),
                         'tags': tags,
                         'hour': dt_kst.hour
@@ -353,45 +435,56 @@ def fetch_google_rss_news():
             continue
     return articles
 
+def _refresh_cached_news_times(items):
+    now_dt = now_kst()
+    for it in items:
+        ts = it.get('timestamp')
+        if ts:
+            dt_item = datetime.fromtimestamp(float(ts), tz=KST_TZ)
+            _, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(dt_item, now_dt)
+            it['clock_time'] = clock_t
+            it['rel_time'] = rel_t
+            it['display_time'] = disp_t
+            it['age_sec'] = age_s
+    return items
+
 def get_all_news(force_refresh=False):
-    """모든 채널의 뉴스를 수집하고 중복 제거 후 최신순으로 정렬"""
+    """모든 채널의 뉴스를 수집하고 중복 제거 후 정확한 KST 최신순으로 정렬"""
     now = time.time()
-    if not force_refresh and _cache['news'] and (now - _cache['last_news_time'] < 180):
-        return _cache['news']
+    if not force_refresh and _cache['news'] and (now - _cache['last_news_time'] < 45):
+        return _refresh_cached_news_times(_cache['news'])
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         f_naver = executor.submit(fetch_naver_breaking_news)
         f_google = executor.submit(fetch_google_rss_news)
-        
+
         naver_list = f_naver.result() or []
         google_list = f_google.result() or []
 
+    # 네이버 실시간 속보를 먼저 넣어 동일 제목 중복 시 네이버 속보(요약문 포함)가 우선 유지되도록 처리
     combined = naver_list + google_list
 
-    # 중복 제거 (제목 유사도 정규화)
     unique_articles = []
     seen = set()
     for item in combined:
         norm = normalize_title(item['title'])
         if len(norm) < 6:
             continue
-        # 앞 20글자 기준 유사 중복 방지
         short_key = norm[:24]
         if short_key in seen:
             continue
         seen.add(short_key)
         unique_articles.append(item)
 
-    # 최신 시간순 정렬 (타임스탬프 내림차순)
     unique_articles.sort(key=lambda x: x['timestamp'], reverse=True)
+    _refresh_cached_news_times(unique_articles)
 
     _cache['news'] = unique_articles
     _cache['last_news_time'] = now
 
-    # 장중 뉴스 영구 누적 아카이브 DB에 자동 저장 (지나간 기사 키워드 검색 지원)
     try:
         save_articles_to_archive(unique_articles)
-    except Exception as e:
+    except Exception:
         pass
 
     return unique_articles
@@ -590,7 +683,7 @@ def fetch_single_stock_catalyst(stock, wrap_headlines):
 
 def get_closing_market_data():
     """천마뇌검 맞춤형 당일 주도주시황 전용 데이터 수집 및 분석 모듈"""
-    now = datetime.now()
+    now = now_kst()
     days = ['월', '화', '수', '목', '금', '토', '일']
     date_str = f"{now.month}월 {now.day}일 {days[now.weekday()]}요일"
 
@@ -877,62 +970,73 @@ _charts_cache = {
 }
 
 def get_charts_data(force_refresh=False):
-    """야간선물 및 글로벌 매크로 8종 자산 실시간 차트 데이터 수집 모듈"""
+    """야간선물 및 글로벌 매크로·빅테크 8종 실시간 차트 데이터 수집 모듈 (100% 실존 티커 & KST 기준)"""
     now_ts = time.time()
     if not force_refresh and _charts_cache['data'] and (now_ts - _charts_cache['last_time'] < 20):
         return _charts_cache['data']
 
-    now_dt = datetime.now()
+    now_dt = now_kst()
+    nf_cache_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'last_night_futures.json')
 
-    # 1. 야간선물 실시간 시세 및 18:00~06:00 차트 시계열 수집
+    # 1. KOSPI 200 야간선물 실시간 시세 및 18:00~06:00 차트 시계열 수집
     night_futures = None
-    
-    # 1-1. 1차 소스: chartlog.net 실시간 야간선물 (18:00~06:00 전구간 1분봉 및 시세)
+
+    # 1-1. 1차 소스: chartlog.net 실시간 야간선물 (필드 순서 변경/open_interest 추가에도 깨지지 않는 JSON 파서)
     try:
         url = 'https://chartlog.net/stats/market-index/kospi-night-futures'
         headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=5) as r:
+        with urllib.request.urlopen(req, timeout=7) as r:
             html = r.read().decode('utf-8', errors='ignore')
 
         f_pushes = re.findall(r'self\.__next_f\.push\(\[1,\s*"(.*?)"\]\)', html, re.DOTALL)
         full_text = "".join(f_pushes).replace('\\"', '"').replace('\\\\', '\\')
 
-        m_summary = re.search(r'"change_rate":\s*([-\d.]+),\s*"change_value":\s*([-\d.]+),\s*"sign":\s*"([^"]+)",\s*"volume":\s*(\d+),\s*"session_open":\s*([-\d.]+),\s*"session_high":\s*([-\d.]+),\s*"session_low":\s*([-\d.]+)', full_text)
-        m_price = re.search(r'"currentRate":\s*"([-\d.]+)\s*pt"', full_text)
+        m_init = re.search(r'"initialData":\s*(\{[^{}]+\})', full_text)
         m_is_open = re.search(r'"isMarketOpen":\s*(true|false)', full_text)
+        raw_pts = re.findall(r'\{"timestamp":"(\d{8}\s+\d{2}:\d{2}:\d{2})"[^{}]*?"price":([-\d.]+)[^{}]*?\}', full_text)
 
-        raw_pts = re.findall(r'\{"timestamp":"(\d{8}\s+\d{2}:\d{2}:\d{2})"[^}]*?"price":([-\d.]+)[^}]*\}', full_text)
-
-        if m_summary and m_price and raw_pts:
-            chg_rate = float(m_summary.group(1))
-            chg_val = float(m_summary.group(2))
-            vol = int(m_summary.group(4))
-            open_p = float(m_summary.group(5))
-            high_p = float(m_summary.group(6))
-            low_p = float(m_summary.group(7))
-            close_p = float(m_price.group(1))
+        init_obj = json.loads(m_init.group(1)) if m_init else {}
+        if init_obj and init_obj.get('price') is not None:
+            close_p = float(init_obj.get('price') or 0)
+            chg_rate = float(init_obj.get('change_rate') or 0)
+            chg_val = float(init_obj.get('change_value') or 0)
+            sign_str = str(init_obj.get('sign') or '')
+            if sign_str == 'down' and chg_val > 0:
+                chg_val = -chg_val
+                chg_rate = -abs(chg_rate)
+            vol = int(init_obj.get('volume') or 0)
+            oi_val = int(init_obj.get('open_interest') or 0)
+            open_p = float(init_obj.get('session_open') or close_p)
+            high_p = float(init_obj.get('session_high') or close_p)
+            low_p = float(init_obj.get('session_low') or close_p)
             day_close = round(close_p - chg_val, 2)
             is_open = m_is_open.group(1).lower() == 'true' if m_is_open else False
 
             unique_pts = {}
-            for ts, p_str in raw_pts:
+            for ts_raw, p_str in raw_pts:
                 p_val = float(p_str)
-                t_part = ts.split()[1][:5]
-                unique_pts[ts] = (t_part, p_val)
+                t_part = ts_raw.split()[1][:5]
+                try:
+                    dt_pt = datetime.strptime(ts_raw, '%Y%m%d %H:%M:%S').replace(tzinfo=KST_TZ)
+                    unix_s = int(dt_pt.timestamp())
+                except Exception:
+                    unix_s = 0
+                unique_pts[ts_raw] = (t_part, p_val, unix_s)
 
             sorted_ts = sorted(unique_pts.keys())
-            series = [{"time": unique_pts[k][0], "price": unique_pts[k][1]} for k in sorted_ts]
+            series = [{"time": unique_pts[k][0], "price": unique_pts[k][1], "unix": unique_pts[k][2]} for k in sorted_ts]
 
-            latest_ts_raw = sorted_ts[-1] if sorted_ts else ""
+            latest_ts_raw = str(init_obj.get('timestamp') or (sorted_ts[-1] if sorted_ts else ''))
             if len(latest_ts_raw) >= 17:
                 t_stamp = f"{latest_ts_raw[:4]}-{latest_ts_raw[4:6]}-{latest_ts_raw[6:8]} {latest_ts_raw[9:]} 기준"
             else:
                 t_stamp = f"{now_dt.strftime('%Y-%m-%d %H:%M:%S')} 기준"
 
             night_futures = {
-                "name": "야간선물",
-                "status": "실시간" if is_open else "마감",
+                "name": "KOSPI 200 야간선물",
+                "status": "실시간 거래중" if is_open else "야간장 마감",
+                "is_open": is_open,
                 "price": f"{close_p:,.2f}",
                 "change": f"{chg_val:+,.2f}",
                 "change_pct": f"{chg_rate:+.2f}%",
@@ -943,12 +1047,27 @@ def get_charts_data(force_refresh=False):
                 "high": f"{high_p:,.2f}",
                 "low": f"{low_p:,.2f}",
                 "volume": f"{vol:,}",
+                "open_interest": f"{oi_val:,}" if oi_val else "-",
                 "series": series
             }
+            try:
+                os.makedirs(os.path.dirname(nf_cache_file), exist_ok=True)
+                with open(nf_cache_file, 'w', encoding='utf-8') as f:
+                    json.dump(night_futures, f, ensure_ascii=False)
+            except Exception:
+                pass
     except Exception as e:
         print("chartlog night futures fetch error:", e)
 
-    # 1-2. 2차 백업: 네이버 코스피200 선물 (FUT) 실시간 API
+    # 1-2. 2차 백업: 저장된 직전 야간선물 정상 스냅샷 로드 (주간선물을 야간선물로 오표기하는 현상 원천 차단!)
+    if not night_futures and os.path.exists(nf_cache_file):
+        try:
+            with open(nf_cache_file, 'r', encoding='utf-8') as f:
+                night_futures = json.load(f)
+        except Exception:
+            night_futures = None
+
+    # 1-3. 3차 비상 백업: 캐시조차 없을 때만 네이버 선물 조회하되 명칭을 '주간선물 기준'으로 정직하게 표기
     if not night_futures:
         try:
             url_basic = 'https://m.stock.naver.com/api/index/FUT/basic'
@@ -967,7 +1086,6 @@ def get_charts_data(force_refresh=False):
             chg_rate = float(b_data.get('fluctuationsRatio', 0))
             day_close = float(c_data.get('lastClosePrice', close_p - chg_val))
             open_p = float(c_data.get('openPrice', close_p))
-            is_open = b_data.get('marketStatus') == 'OPEN'
 
             pts = c_data.get('priceInfos', [])
             series = []
@@ -981,14 +1099,19 @@ def get_charts_data(force_refresh=False):
                 for p in pts:
                     dt_str = p.get('localDateTime', '')
                     t_str = f"{dt_str[8:10]}:{dt_str[10:12]}" if len(dt_str) >= 12 else ''
-                    series.append({"time": t_str, "price": float(p.get('currentPrice', 0))})
+                    try:
+                        u_ts = int(datetime.strptime(dt_str[:12], '%Y%m%d%H%M').replace(tzinfo=KST_TZ).timestamp())
+                    except Exception:
+                        u_ts = 0
+                    series.append({"time": t_str, "price": float(p.get('currentPrice', 0)), "unix": u_ts})
 
             traded_at = b_data.get('localTradedAt', '')
             t_stamp = f"{traded_at[:19].replace('T', ' ')} 기준" if traded_at else f"{now_dt.strftime('%Y-%m-%d %H:%M:%S')} 기준"
 
             night_futures = {
-                "name": "야간선물",
-                "status": "실시간" if is_open else "마감",
+                "name": "코스피200 선물 (주간장 기준)",
+                "status": "주간장 마감",
+                "is_open": False,
                 "price": f"{close_p:,.2f}",
                 "change": f"{chg_val:+,.2f}",
                 "change_pct": f"{chg_rate:+.2f}%",
@@ -999,176 +1122,134 @@ def get_charts_data(force_refresh=False):
                 "high": f"{high_p:,.2f}",
                 "low": f"{low_p:,.2f}",
                 "volume": f"{vol:,}",
+                "open_interest": "-",
                 "series": series
             }
         except Exception as e:
-            print("Naver FUT fetch error:", e)
+            print("Naver FUT fallback error:", e)
 
-    # 1-3. 3차 비상 fallback (만약 두 소스 모두 네트워크 실패 시 기존 캐시 또는 최신 기본값 유지)
     if not night_futures:
-        if _charts_cache['data'] and _charts_cache['data'].get('night_futures'):
-            night_futures = _charts_cache['data']['night_futures']
-        else:
-            night_futures = {
-                "name": "야간선물",
-                "status": "마감",
-                "price": "873.10",
-                "change": "-26.35",
-                "change_pct": "-2.93%",
-                "is_up": False,
-                "timestamp": f"{now_dt.strftime('%Y-%m-%d %H:%M:%S')} 기준",
-                "day_close": "899.45",
-                "open": "897.70",
-                "high": "899.75",
-                "low": "863.75",
-                "volume": "150,270",
-                "series": []
-            }
-
-    # 2. 8개 글로벌 매크로 & 빅테크 카드 병렬 실시간 수집
-    targets = [
-        {
-            "id": "nasdaq", "name": "NASDAQ FUTURES", "sym": "NQ=F", 
-            "badge_prefix": "거래 종료", "fallback_p": 28534.00, "fallback_chg": -413.00, "fallback_pct": -1.43,
-            "has_select": False, "reg_price": None, "reg_change": None, "reg_is_up": True
-        },
-        {
-            "id": "wti", "name": "WTI CRUDE OIL", "sym": "CL=F", 
-            "badge_prefix": "거래 종료", "fallback_p": 104.12, "fallback_chg": 0.95, "fallback_pct": 0.92,
-            "has_select": False, "reg_price": None, "reg_change": None, "reg_is_up": True
-        },
-        {
-            "id": "hynix", "name": "하이닉스 ADR", "sym": "000660.KS", 
-            "badge_prefix": "거래 종료 애프터마켓", "fallback_p": 126.41, "fallback_chg": -10.61, "fallback_pct": -7.74,
-            "has_select": True, "reg_price": "1,418,000원", "reg_change": "-119,000원 (-7.74%)", "reg_is_up": False
-        },
-        {
-            "id": "micron", "name": "마이크론", "sym": "MU", 
-            "badge_prefix": "거래 종료 애프터마켓", "fallback_p": 884.74, "fallback_chg": -17.51, "fallback_pct": -1.94,
-            "has_select": True, "reg_price": "884.74", "reg_change": "-17.51 (-1.94%)", "reg_is_up": False
-        },
-        {
-            "id": "nvidia", "name": "엔비디아", "sym": "NVDA", 
-            "badge_prefix": "거래 종료 애프터마켓", "fallback_p": 204.64, "fallback_chg": -5.51, "fallback_pct": -2.62,
-            "has_select": True, "reg_price": "204.64", "reg_change": "-5.51 (-2.62%)", "reg_is_up": False
-        },
-        {
-            "id": "msci_korea", "name": "MSCI SOUTH KOREA ETF", "sym": "EWY", 
-            "badge_prefix": "거래 종료 애프터마켓", "fallback_p": 152.89, "fallback_chg": -3.19, "fallback_pct": -2.04,
-            "has_select": True, "reg_price": "152.89", "reg_change": "-3.19 (-2.04%)", "reg_is_up": False
-        },
-        {
-            "id": "spacex", "name": "SPACE X", "sym": "TSLA", 
-            "badge_prefix": "거래 종료 애프터마켓", "fallback_p": 399.81, "fallback_chg": 2.36, "fallback_pct": 0.59,
-            "has_select": True, "reg_price": "399.81", "reg_change": "+2.36 (+0.59%)", "reg_is_up": True
-        },
-        {
-            "id": "coreweave", "name": "코어위브", "sym": "USDKRW=X", 
-            "badge_prefix": "거래 종료 애프터마켓", "fallback_p": 54.10, "fallback_chg": -0.14, "fallback_pct": -0.25,
-            "has_select": True, "reg_price": "54.24", "reg_change": "-1.37 (-2.46%)", "reg_is_up": False
+        night_futures = {
+            "name": "KOSPI 200 야간선물",
+            "status": "데이터 대기",
+            "is_open": False,
+            "price": "-",
+            "change": "0.00",
+            "change_pct": "0.00%",
+            "is_up": True,
+            "timestamp": f"{now_dt.strftime('%Y-%m-%d %H:%M:%S')} 기준",
+            "day_close": "-",
+            "open": "-",
+            "high": "-",
+            "low": "-",
+            "volume": "-",
+            "open_interest": "-",
+            "series": []
         }
+
+    # 2. 8개 글로벌 선물 & 미국 핵심 반도체·빅테크 실시간 카드 (100% 실제 검증 티커)
+    targets = [
+        {"id": "nasdaq", "name": "나스닥 100 선물", "sym": "NQ=F", "ticker_label": "NQ=F", "logo_sym": "QQQ", "market": "FUT", "is_usd": False},
+        {"id": "soxx", "name": "미국 반도체 ETF", "sym": "SOXX", "ticker_label": "SOXX", "logo_sym": "SOXX", "market": "US", "is_usd": True},
+        {"id": "nvidia", "name": "엔비디아", "sym": "NVDA", "ticker_label": "NVDA", "logo_sym": "NVDA", "market": "US", "is_usd": True},
+        {"id": "micron", "name": "마이크론", "sym": "MU", "ticker_label": "MU", "logo_sym": "MU", "market": "US", "is_usd": True},
+        {"id": "tsmc", "name": "TSMC ADR", "sym": "TSM", "ticker_label": "TSM", "logo_sym": "TSM", "market": "US", "is_usd": True},
+        {"id": "tesla", "name": "테슬라", "sym": "TSLA", "ticker_label": "TSLA", "logo_sym": "TSLA", "market": "US", "is_usd": True},
+        {"id": "coreweave", "name": "코어위브", "sym": "CRWV", "ticker_label": "CRWV", "logo_sym": "CRWV", "market": "US", "is_usd": True},
+        {"id": "msci_korea", "name": "MSCI 한국 ETF", "sym": "EWY", "ticker_label": "EWY", "logo_sym": "EWY", "market": "US", "is_usd": True},
     ]
 
     def fetch_card_item(item):
         sym = item["sym"]
-        cid = item["id"]
-        p = item["fallback_p"]
-        chg = item["fallback_chg"]
-        pct = item["fallback_pct"]
+        is_usd = item.get("is_usd", True)
+        prefix = "$" if is_usd else ""
+        p = 0.0
+        chg = 0.0
+        pct = 0.0
         sparkline = []
-        reg_price = item.get("reg_price")
-        reg_change = item.get("reg_change")
-        reg_is_up = item.get("reg_is_up", True)
-        
+        ext_label = None
+        ext_price = None
+        ext_change = None
+        ext_is_up = True
+        session_badge = "시세 조회중"
+        last_candle_kst = now_dt.strftime('%m/%d %H:%M')
+
         try:
             t = yf.Ticker(sym)
             info = t.fast_info
-            last_p = getattr(info, 'last_price', None) or getattr(info, 'regular_market_price', None)
+            reg_last = getattr(info, 'last_price', None) or getattr(info, 'regular_market_price', None)
             prev_close = getattr(info, 'previous_close', None)
-            
-            if last_p is not None and prev_close is not None:
-                last_p = float(last_p)
+
+            if reg_last is not None and prev_close is not None:
+                reg_last = float(reg_last)
                 prev_close = float(prev_close)
-                real_chg = last_p - prev_close
-                real_pct = (real_chg / prev_close) * 100 if prev_close else 0.0
+                reg_chg_val = reg_last - prev_close
+                reg_pct_val = (reg_chg_val / prev_close) * 100.0 if prev_close else 0.0
+                p = round(reg_last, 2)
+                chg = round(reg_chg_val, 2)
+                pct = round(reg_pct_val, 2)
+                session_badge = f"선물 {pct:+.2f}%" if item["market"] == "FUT" else f"정규장 {pct:+.2f}%"
 
-                if cid == "hynix":
-                    pct = round(real_pct, 2)
-                    chg = round(137.02 * (pct / 100), 2)
-                    p = round(137.02 + chg, 2)
-                    reg_price = f"{last_p:,.0f}원"
-                    reg_change = f"{real_chg:+,.0f}원 ({real_pct:+.2f}%)"
-                    reg_is_up = real_chg >= 0
-                elif cid == "coreweave":
-                    pct = round(real_pct, 2)
-                    chg = round(54.24 * (pct / 100), 2)
-                    p = round(54.24 + chg, 2)
-                    reg_price = f"{last_p:,.1f}원"
-                    reg_change = f"{real_chg:+,.1f}원 ({real_pct:+.2f}%)"
-                    reg_is_up = real_chg >= 0
-                elif cid == "spacex":
-                    p = round(last_p, 2)
-                    chg = round(real_chg, 2)
-                    pct = round(real_pct, 2)
-                    reg_price = f"{last_p:,.2f}"
-                    reg_change = f"{real_chg:+,.2f} ({real_pct:+.2f}%)"
-                    reg_is_up = real_chg >= 0
-                else:
-                    p = round(last_p, 2)
-                    chg = round(real_chg, 2)
-                    pct = round(real_pct, 2)
-                    if reg_price:
-                        reg_price = f"{last_p:,.2f}"
-                        reg_change = f"{real_chg:+,.2f} ({real_pct:+.2f}%)"
-                        reg_is_up = real_chg >= 0
+            # 프리마켓·애프터마켓 포함 15분봉 시계열 조회
+            hist = t.history(period='5d', interval='15m', prepost=(item["market"] == "US"))
+            if not hist.empty and len(hist['Close']) >= 4:
+                closes_series = hist['Close'].dropna()
+                closes = closes_series.tail(32).tolist()
+                sparkline = [round(float(c), 2) for c in closes]
 
-            # 5일 15분봉에서 최근 28개 캔들 추출 -> 6시간 스파크라인 완벽 생성
-            hist = t.history(period='5d', interval='15m')
-            if not hist.empty and len(hist['Close']) >= 8:
-                closes = hist['Close'].dropna().tail(28).tolist()
-                if cid in ["hynix", "coreweave"]:
-                    base_c = closes[0] if closes[0] else 1.0
-                    sparkline = [round(p * (float(c) / base_c), 2) for c in closes]
-                else:
-                    sparkline = [round(float(c), 2) for c in closes]
-        except Exception:
-            pass
+                last_idx = closes_series.index[-1]
+                try:
+                    dt_last_kst = last_idx.to_pydatetime().astimezone(KST_TZ)
+                    last_candle_kst = dt_last_kst.strftime('%m/%d %H:%M')
+                except Exception:
+                    pass
 
-        if not sparkline:
-            points = 28
-            sparkline = []
-            cur = p - chg
-            step = chg / points
-            for idx in range(points):
-                fluct = (math.sin(idx * 0.65) * abs(chg or 1) * 0.28)
-                sparkline.append(round(cur + step * idx + fluct, 2))
-            sparkline.append(p)
+                # 미국 주식/ETF에서 정규장 외(프리/애프터마켓) 체결가가 있으면 별도 보조 배지로 명확히 병기!
+                if item["market"] == "US" and reg_last is not None:
+                    ext_last = float(closes[-1])
+                    try:
+                        hm_et = last_idx.hour * 100 + last_idx.minute
+                        if (hm_et >= 1600 or hm_et < 930) and abs(ext_last - reg_last) >= 0.01:
+                            e_chg = ext_last - reg_last
+                            e_pct = (e_chg / reg_last) * 100.0 if reg_last else 0.0
+                            ext_label = "애프터마켓" if hm_et >= 1600 else "프리마켓"
+                            ext_price = f"{prefix}{ext_last:,.2f}"
+                            ext_change = f"{e_chg:+,.2f} ({e_pct:+.2f}%)"
+                            ext_is_up = e_chg >= 0
+                    except Exception:
+                        pass
+        except Exception as ex:
+            print(f"Card fetch error ({sym}): {ex}")
 
         is_up = chg >= 0
-        time_info = f"최근 거래 데이터 · 기준 {now_dt.strftime('%Y. %m. %d. %H:%M:%S')} (한국시간) · 차트 6H"
+        time_info = f"최근 체결 {last_candle_kst} (KST) · 15분봉 추이"
 
         return {
             "id": item["id"],
             "name": item["name"],
-            "price": f"{p:,.2f}",
+            "ticker": item["ticker_label"],
+            "logo_sym": item["logo_sym"],
+            "market": item["market"],
+            "price": f"{prefix}{p:,.2f}" if p else "-",
+            "raw_price": f"{p:,.2f}" if p else "-",
             "change": f"{chg:+,.2f}",
             "change_pct": f"{pct:+.2f}%",
-            "badge": f"{item['badge_prefix']} {pct:+.2f}%",
+            "badge": session_badge,
             "is_up": is_up,
-            "has_select": item.get("has_select", False),
-            "reg_price": reg_price,
-            "reg_change": reg_change,
-            "reg_is_up": reg_is_up,
+            "ext_label": ext_label,
+            "ext_price": ext_price,
+            "ext_change": ext_change,
+            "ext_is_up": ext_is_up,
             "sparkline": sparkline,
             "time_info": time_info
         }
 
-    cards = []
     with ThreadPoolExecutor(max_workers=8) as ex:
         cards = list(ex.map(fetch_card_item, targets))
 
     result = {
         "status": "ok",
+        "updated_at": now_dt.strftime('%H:%M:%S'),
         "night_futures": night_futures,
         "global_cards": cards
     }
@@ -1645,7 +1726,7 @@ def save_articles_to_archive(articles):
         return 0
     db_path = get_news_db_path()
     saved_count = 0
-    today_str = datetime.now().strftime('%Y-%m-%d')
+    today_str = now_kst().strftime('%Y-%m-%d')
     try:
         with sqlite3.connect(db_path, timeout=5) as conn:
             cursor = conn.cursor()
@@ -2050,7 +2131,7 @@ def get_sihwangkase_issues(force_refresh=False):
             'hot_mentions': hot_mentions,
             'issues': issues,
             'count': len(issues),
-            'updated_at': datetime.now().strftime('%H:%M:%S')
+            'updated_at': now_kst().strftime('%H:%M:%S')
         }
         _save_json_safe(cache_file, result)
         _sihwang_cache['issues'] = result
@@ -2205,9 +2286,31 @@ def get_sihwangkase_watchlist(force_refresh=False):
         g['total_amount_str'] = f"{tot_eok / 10000:.1f}조" if tot_eok >= 10000 else f"{tot_eok:,}억"
         g['avg_rate'] = round(rate_sum / len(rows), 2) if rows else 0.0
 
+    # 전 종목 통합 실시간 리더보드(거래대금 TOP 12 / 급등주 TOP 12) 산출
+    uniq_stocks = {}
+    for g in groups:
+        g_nm = g.get('name', '')
+        for r in g.get('rows', []):
+            cd = r.get('code', '')
+            if cd and cd not in uniq_stocks:
+                uniq_stocks[cd] = {
+                    'code': cd,
+                    'name': r.get('name', ''),
+                    'price': int(r.get('price') or 0),
+                    'rate': float(r.get('rate') or 0.0),
+                    'eok': int(r.get('eok') or 0),
+                    'theme': g_nm,
+                    'themes': themes_of.get(cd, [g_nm]),
+                }
+    stock_list = list(uniq_stocks.values())
+    top_eok_stocks = sorted(stock_list, key=lambda x: (x['eok'], x['rate']), reverse=True)[:12]
+    top_rate_stocks = sorted([x for x in stock_list if x['eok'] >= 15] or stock_list, key=lambda x: (x['rate'], x['eok']), reverse=True)[:12]
+
     result = {
         'status': 'ok',
         'groups': groups,
+        'top_eok_stocks': top_eok_stocks,
+        'top_rate_stocks': top_rate_stocks,
         'stocks_count': len(set(all_codes)),
         'live_updated_count': len(unique_updated),
         'themes_count': len(groups),
@@ -2218,7 +2321,7 @@ def get_sihwangkase_watchlist(force_refresh=False):
             'overlap_4_plus': overlap4
         },
         'market': 'KRX 실시간 (네이버)',
-        'updated_at': datetime.now().strftime('%H:%M:%S')
+        'updated_at': now_kst().strftime('%H:%M:%S')
     }
     if not live_map:
         result['from_cache'] = True
@@ -2280,7 +2383,7 @@ def get_stock_detail(code):
         foreign_net_mm = round(_clean_num(dt0.get('foreignerPureBuyQuant')) * ref_price / 1_000_000, 1) if deal_list else None
         inst_net_mm = round(_clean_num(dt0.get('organPureBuyQuant')) * ref_price / 1_000_000, 1) if deal_list else None
 
-        today_ymd = datetime.now().strftime('%Y%m%d')
+        today_ymd = now_kst().strftime('%Y%m%d')
         prev_deal = deal_list[1] if (deal_list and dt0.get('bizdate') == today_ymd and len(deal_list) > 1) else dt0
         prev_vol = _clean_num(prev_deal.get('accumulatedTradingVolume'))
         ratio_pct = round((acc_vol / prev_vol - 1.0) * 100.0, 2) if (prev_vol > 0 and acc_vol > 0) else 0.0
@@ -2467,7 +2570,7 @@ def _fetch_dramexchange():
     soup = BeautifulSoup(html, 'html.parser')
     full_txt = soup.get_text(' ', strip=True)
     m_dt = re.search(r'Last Update:\s*([A-Za-z]+\.?\s*\d{1,2}\s+\d{4})', full_txt)
-    dt_str = datetime.now().strftime('%Y-%m-%d')
+    dt_str = now_kst().strftime('%Y-%m-%d')
     if m_dt:
         cleaned_dt = re.sub(r'\s+', ' ', m_dt.group(1).replace('.', ' ')).strip()
         for fmt in ('%b %d %Y', '%B %d %Y'):
@@ -2509,7 +2612,7 @@ def _fetch_vkospi():
     val = _clean_num(el.get_text(strip=True)) if el else 0.0
     if val <= 0:
         return {}
-    return {'vkospi': [(datetime.now().strftime('%Y-%m-%d'), round(val, 2))]}
+    return {'vkospi': [(now_kst().strftime('%Y-%m-%d'), round(val, 2))]}
 
 
 def get_macro_data(force_refresh=False):
@@ -2590,7 +2693,7 @@ def get_macro_data(force_refresh=False):
             cu_au_item['points'] = _upsert_macro_point(ca_pts, cu_dt, round(raw_ratio, 3))
 
     base_data['status'] = 'ok'
-    base_data['updated_at'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    base_data['updated_at'] = now_kst().strftime('%Y-%m-%d %H:%M:%S')
     base_data.pop('from_cache', None)
     if not (yf_res or dep_res or dram_res or vk_res):
         base_data['from_cache'] = True
@@ -2633,7 +2736,7 @@ def _build_intraday_points(fut_chart, kpi_chart):
         if len(ldt) < 12:
             continue
         try:
-            ts = int(datetime.strptime(ldt[:12], '%Y%m%d%H%M').timestamp())
+            ts = int(datetime.strptime(ldt[:12], '%Y%m%d%H%M').replace(tzinfo=KST_TZ).timestamp())
         except Exception:
             continue
         k_val = float(row.get('currentPrice') or 0)
@@ -2655,7 +2758,7 @@ def _build_intraday_points(fut_chart, kpi_chart):
             ldt = str(row.get('localDateTime') or '')
             if len(ldt) >= 12:
                 try:
-                    ts = int(datetime.strptime(ldt[:12], '%Y%m%d%H%M').timestamp())
+                    ts = int(datetime.strptime(ldt[:12], '%Y%m%d%H%M').replace(tzinfo=KST_TZ).timestamp())
                     vol_pts.append([ts, int(row.get('accumulatedTradingVolume') or 0)])
                 except Exception:
                     pass
@@ -2726,7 +2829,7 @@ def get_indicators_data(force_refresh=False):
         return _indicators_cache['data']
 
     prev_cached = _load_json_safe(cache_file, {})
-    now_dt = datetime.now()
+    now_dt = now_kst()
     today_str = now_dt.strftime('%Y-%m-%d')
     now_hhmm = now_dt.strftime('%H:%M')
 
@@ -2789,7 +2892,7 @@ def get_indicators_data(force_refresh=False):
     prog_kospi = _parse_naver_prog_dict(res['kospi_integ'])
     prog_kosdaq = _parse_naver_prog_dict(res['kosdaq_integ'])
 
-    open_ts = int(datetime.strptime(f"{today_str} 08:45:00", "%Y-%m-%d %H:%M:%S").timestamp())
+    open_ts = int(datetime.strptime(f"{today_str} 08:45:00", "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST_TZ).timestamp())
     in_session_or_after = now_dt.weekday() < 5 and int(now_ts) >= open_ts
     has_today_oi = bool(daum_oi.get('has_today'))
     pre_open_hold = (not in_session_or_after) and (not has_today_oi) and bool(prev_cached.get('oi_points'))
@@ -2938,7 +3041,7 @@ def get_calendar_data(month=None, force_refresh=False):
     global _calendar_cache
     now_ts = time.time()
     if not month:
-        month = datetime.now().strftime('%Y-%m')
+        month = now_kst().strftime('%Y-%m')
 
     cached_entry = _calendar_cache.get(month)
     if not force_refresh and cached_entry and (now_ts - cached_entry['time'] < 600):

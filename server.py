@@ -47,6 +47,8 @@ if getattr(sys, 'frozen', False):
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+ADMIN_PIN = os.environ.get('MSC_ADMIN_PIN') or os.environ.get('MIL_ADMIN_PIN') or '1234'
+
 def json_response(data):
     response.content_type = 'application/json; charset=utf-8'
     response.set_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
@@ -55,6 +57,7 @@ def json_response(data):
 
 @app.route('/')
 def index():
+    response.set_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
     html_path = os.path.join(BASE_DIR, 'templates', 'index.html')
     if os.path.exists(html_path):
         with open(html_path, 'r', encoding='utf-8') as f:
@@ -271,6 +274,19 @@ def api_refresh():
         })
     except Exception as e:
         return json_response({'status': 'error', 'message': str(e)})
+
+@app.route('/api/admin/verify', method=['POST'])
+def api_admin_verify():
+    try:
+        payload = request.json or {}
+        pin = str(payload.get('pin') or '').strip()
+        if pin and pin == str(ADMIN_PIN):
+            return json_response({'status': 'ok', 'valid': True})
+        response.status = 403
+        return json_response({'status': 'error', 'valid': False, 'message': '관리자 PIN이 일치하지 않습니다.'})
+    except Exception as e:
+        response.status = 500
+        return json_response({'status': 'error', 'valid': False, 'message': str(e)})
 
 @app.route('/api/trigger_hud', method=['GET', 'POST'])
 def api_trigger_hud():
