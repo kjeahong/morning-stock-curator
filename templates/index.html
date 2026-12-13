@@ -1496,7 +1496,10 @@
       }
       const modal = document.getElementById('adminPinModal');
       const input = document.getElementById('adminPinInput');
-      if (modal) modal.classList.remove('hidden');
+      if (modal) {
+        modal.classList.remove('hidden');
+        pushOverlayHistory();
+      }
       if (input) {
         input.value = '';
         setTimeout(() => input.focus(), 50);
@@ -1506,6 +1509,7 @@
     function closeAdminPinModal() {
       const modal = document.getElementById('adminPinModal');
       if (modal) modal.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
     async function submitAdminPin() {
@@ -1815,18 +1819,71 @@
     let sihwangIssuesData = null;
     let sihwangWatchlistData = null;
 
+    // ================= [SPA 뒤로가기(History) & 외부 사이트 이탈 방지 엔진] =================
+    const VALID_APP_MODES = ['morning', 'sihwang', 'charts', 'futures', 'calendar', 'aftermarket', 'closing'];
+    const OVERLAY_IDS = ['stockModal', 'macroChartModal', 'calendarEventModal', 'issuesDrawer', 'masterHubModal', 'adminPinModal', 'shareModal', 'previewModal'];
+    let _rootGuardArmed = false;
+    let _leftoverOverlaySlot = false;
+    let _lastRootBackAt = 0;
+
+    function _armRootGuardOnGesture() {
+      if (_rootGuardArmed) return;
+      _rootGuardArmed = true;
+      const cur = appMode || 'morning';
+      try {
+        history.replaceState({ msc: true, rootGuard: true, mode: 'morning' }, '', '#morning');
+        history.pushState({ msc: true, kind: 'tab', mode: cur }, '', '#' + cur);
+      } catch (e) {}
+    }
+
+    function hasAnyOpenOverlay() {
+      return OVERLAY_IDS.some(id => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+      });
+    }
+
+    function closeAllOverlaysDomOnly() {
+      OVERLAY_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+    }
+
+    function pushOverlayHistory() {
+      _armRootGuardOnGesture();
+      _leftoverOverlaySlot = false;
+      try {
+        if (history.state && history.state.kind === 'overlay') {
+          history.replaceState({ msc: true, kind: 'overlay', mode: appMode }, '', '#' + appMode);
+        } else {
+          history.pushState({ msc: true, kind: 'overlay', mode: appMode }, '', '#' + appMode);
+        }
+      } catch (e) {}
+    }
+
+    function noteUiOverlayClosed() {
+      if (!hasAnyOpenOverlay() && history.state && history.state.kind === 'overlay') {
+        _leftoverOverlaySlot = true;
+      }
+    }
+
     function openMasterHubModal() {
       if (!isAdminUnlocked()) {
         openAdminPinModal();
         return;
       }
       const modal = document.getElementById('masterHubModal');
-      if (modal) modal.classList.remove('hidden');
+      if (modal) {
+        modal.classList.remove('hidden');
+        pushOverlayHistory();
+      }
     }
 
     function closeMasterHubModal() {
       const modal = document.getElementById('masterHubModal');
       if (modal) modal.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
     function openMasterView(mode) {
@@ -1834,14 +1891,27 @@
         openAdminPinModal();
         return;
       }
-      closeMasterHubModal();
+      const modal = document.getElementById('masterHubModal');
+      if (modal) modal.classList.add('hidden');
       setAppMode(mode);
     }
 
-    function setAppMode(mode) {
+    function setAppMode(mode, fromHistory = false) {
       if ((mode === 'aftermarket' || mode === 'closing') && !isAdminUnlocked()) {
         openAdminPinModal();
         return;
+      }
+      if (!fromHistory) {
+        _armRootGuardOnGesture();
+        try {
+          if (history.state && history.state.kind === 'overlay') {
+            _leftoverOverlaySlot = false;
+            history.replaceState({ msc: true, kind: 'tab', mode }, '', '#' + mode);
+          } else if (!history.state || history.state.mode !== mode || history.state.rootGuard) {
+            _leftoverOverlaySlot = false;
+            history.pushState({ msc: true, kind: 'tab', mode }, '', '#' + mode);
+          }
+        } catch (e) {}
       }
       appMode = mode;
       const morningView = document.getElementById('morningView');
@@ -2369,11 +2439,13 @@
       }
 
       modal.classList.remove('hidden');
+      pushOverlayHistory();
     }
 
     function closeMacroModal() {
       const modal = document.getElementById('macroChartModal');
       if (modal) modal.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
     // -------------------------------------------------------------
@@ -2633,11 +2705,13 @@
       }
 
       modal.classList.remove('hidden');
+      pushOverlayHistory();
     }
 
     function closeCalendarEventModal() {
       const modal = document.getElementById('calendarEventModal');
       if (modal) modal.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
 
@@ -2794,11 +2868,18 @@
     function toggleIssuesDrawer(force) {
       const drawer = document.getElementById('issuesDrawer');
       if (!drawer) return;
+      const wasHidden = drawer.classList.contains('hidden');
       if (typeof force === 'boolean') {
         if (force) drawer.classList.remove('hidden');
         else drawer.classList.add('hidden');
       } else {
         drawer.classList.toggle('hidden');
+      }
+      const nowHidden = drawer.classList.contains('hidden');
+      if (wasHidden && !nowHidden) {
+        pushOverlayHistory();
+      } else if (!wasHidden && nowHidden) {
+        noteUiOverlayClosed();
       }
     }
 
@@ -3107,6 +3188,7 @@
       const modal = document.getElementById('stockModal');
       if (!modal) return;
       modal.classList.remove('hidden');
+      pushOverlayHistory();
 
       // 1. [0.001초 즉시 표출] 전광판 행에서 이미 알고 있는 데이터 즉시 세팅 (느림 체감 0%)
       document.getElementById('stockModalName').innerText = name || '종목';
@@ -3270,12 +3352,16 @@
     function closeStockModal() {
       const modal = document.getElementById('stockModal');
       if (modal) modal.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
     // ================= [📱 모바일/제자 기기 공유 제어] =================
     function openShareModal() {
       const modal = document.getElementById('shareModal');
-      if (modal) modal.classList.remove('hidden');
+      if (modal) {
+        modal.classList.remove('hidden');
+        pushOverlayHistory();
+      }
       fetch('/api/network/info')
         .then(r => r.json())
         .then(data => {
@@ -3383,6 +3469,7 @@
     function closeShareModal() {
       const modal = document.getElementById('shareModal');
       if (modal) modal.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
     function copyShareUrl() {
@@ -4072,6 +4159,7 @@
     function closePreviewModal() {
       const m = document.getElementById('previewModal');
       if (m) m.classList.add('hidden');
+      noteUiOverlayClosed();
     }
 
 
@@ -4635,6 +4723,7 @@
       const modal = document.getElementById('previewModal');
       document.getElementById('previewContent').innerHTML = generateClosingCafeHtml();
       modal.classList.remove('hidden');
+      pushOverlayHistory();
     }
 
     // ================= [공통 유틸리티] =================
@@ -4738,6 +4827,75 @@
       }
     });
 
+    // 브라우저 뒤로가기 / 앞으로가기(popstate) 핸들러: 탭 전환, 모달 닫기, 외부 사이트 오이탈 방지
+    window.addEventListener('popstate', (e) => {
+      const st = e.state;
+
+      // 1. 열려 있는 모달·드로어가 있으면 사이트 이탈 대신 모달만 닫기
+      if (hasAnyOpenOverlay()) {
+        closeAllOverlaysDomOnly();
+        _leftoverOverlaySlot = false;
+        if (st && st.rootGuard) {
+          try { history.pushState({ msc: true, kind: 'tab', mode: appMode }, '', '#' + appMode); } catch (_) {}
+        }
+        return;
+      }
+
+      // 2. X 버튼으로 이미 닫은 모달의 히스토리 슬롯이면 바로 이전 탭으로 한 칸 진행
+      if (_leftoverOverlaySlot && !(st && st.rootGuard)) {
+        _leftoverOverlaySlot = false;
+        history.back();
+        return;
+      }
+      _leftoverOverlaySlot = false;
+
+      // 3. 첫 화면(루트 가드) 도달 시: 검색/필터 초기화 우선 -> 2.2초 내 2회 연속 뒤로가기 시에만 외부 사이트로 이동
+      if (!st || st.rootGuard) {
+        const sInput = document.getElementById('searchInput');
+        const bInput = document.getElementById('boardSearchInput');
+        if (appMode === 'morning' && ((sInput && sInput.value.trim()) || selectedTheme !== 'all' || selectedTime !== 'all')) {
+          if (sInput) sInput.value = '';
+          selectedTheme = 'all';
+          selectedTime = 'all';
+          document.querySelectorAll('.time-btn').forEach(btn => {
+            btn.className = btn.getAttribute('data-time') === 'all' ? 'time-btn seg-tab active' : 'time-btn seg-tab';
+          });
+          renderThemeTags();
+          applyFilters();
+          try { history.pushState({ msc: true, kind: 'tab', mode: 'morning' }, '', '#morning'); } catch (_) {}
+          return;
+        }
+        if (appMode === 'sihwang' && bInput && bInput.value.trim()) {
+          clearBoardSearch();
+          try { history.pushState({ msc: true, kind: 'tab', mode: 'sihwang' }, '', '#sihwang'); } catch (_) {}
+          return;
+        }
+        if (appMode !== 'morning') {
+          setAppMode('morning', true);
+          try { history.pushState({ msc: true, kind: 'tab', mode: 'morning' }, '', '#morning'); } catch (_) {}
+          return;
+        }
+
+        const nowMs = Date.now();
+        if (nowMs - _lastRootBackAt < 2200) {
+          history.back();
+          return;
+        }
+        _lastRootBackAt = nowMs;
+        try { history.pushState({ msc: true, kind: 'tab', mode: 'morning' }, '', '#morning'); } catch (_) {}
+        showToast('모닝 증시 큐레이터 첫 화면', '이전 사이트로 이동하려면 뒤로가기를 한 번 더 누르세요.', 2200, 'info');
+        return;
+      }
+
+      // 4. 탭 간 뒤로가기 / 앞으로가기
+      const targetMode = (st && VALID_APP_MODES.includes(st.mode))
+        ? st.mode
+        : ((window.location.hash || '').replace('#', '') || 'morning');
+      if (VALID_APP_MODES.includes(targetMode) && targetMode !== appMode) {
+        setAppMode(targetMode, true);
+      }
+    });
+
     // 초기 실행
     window.addEventListener('DOMContentLoaded', () => {
       initDefaultTitle();
@@ -4746,6 +4904,22 @@
       setInterval(updateHeaderMarketStatus, 30000);
       updateHeaderNotifUI();
       updateToastPositionUI();
+
+      // 사용자 첫 클릭/키 입력 시 크롬 History Intervention을 통과하는 루트 가드 활성화
+      window.addEventListener('pointerdown', _armRootGuardOnGesture, { once: true, capture: true });
+      window.addEventListener('keydown', _armRootGuardOnGesture, { once: true, capture: true });
+
+      const rawHash = (window.location.hash || '').replace('#', '').trim();
+      const initMode = (VALID_APP_MODES.includes(rawHash) && (!['aftermarket', 'closing'].includes(rawHash) || isAdminUnlocked()))
+        ? rawHash
+        : 'morning';
+      try {
+        history.replaceState({ msc: true, kind: 'tab', mode: initMode }, '', '#' + initMode);
+      } catch (e) {}
+      if (initMode !== 'morning') {
+        setAppMode(initMode, true);
+      }
+
       loadData(false);
       loadSihwangData(false);
 
