@@ -169,13 +169,21 @@
     }
     .main-nav-tabs {
       display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none;
+      -webkit-overflow-scrolling: touch; flex: 1; min-width: 0;
     }
     .main-nav-tabs::-webkit-scrollbar { display: none; }
     .mnav-tab {
       background: none; border: none; border-bottom: 2.5px solid transparent;
       color: var(--text-muted); font-size: 14px; font-weight: 700; padding: 10px 14px;
-      cursor: pointer; white-space: nowrap; transition: all .15s;
+      cursor: pointer; white-space: nowrap; transition: all .15s; flex: 0 0 auto;
       display: inline-flex; align-items: center; gap: 6px;
+    }
+    @media (max-width: 640px) {
+      .header-inner { padding: 10px 12px 0; }
+      .main-nav { gap: 6px; }
+      .mnav-tab { padding: 9px 10px; font-size: 13px; }
+      #btnSisterNavHeader { display: none !important; }
+      .page-container { padding: 12px 12px 28px; }
     }
     .mnav-tab:hover { color: var(--text-main); }
     .mnav-tab.active { color: var(--text-main); border-bottom-color: var(--accent); font-weight: 800; }
@@ -371,30 +379,30 @@
         <div class="hdr-right">
           <span class="fx-pill mono hidden xl:inline-flex" id="hdrFxPill">USD/KRW <strong>-</strong></span>
 
-          <button id="btnFontSizeToggle" onclick="toggleLargeFont()" class="ctrl-pill" title="큰글씨 가독성 모드 전환">
+          <button id="btnFontSizeToggle" onclick="toggleLargeFont()" class="ctrl-pill" title="큰글씨 가독성 모드 전환" aria-label="큰글씨 가독성 모드 전환">
             <i class="fa-solid fa-text-height text-[11px]" style="color:var(--accent);"></i>
             <span id="fontSizeText">큰글씨</span>
           </button>
 
-          <button id="btnNotifToggle" onclick="toggleDesktopNotification()" class="ctrl-pill" title="실시간 속보 바탕화면 알림">
-            <i id="notifIcon" class="fa-solid fa-bell text-[11px]" style="color:var(--accent);"></i>
-            <span class="hidden sm:inline">알림 ON</span>
+          <button id="btnNotifToggle" onclick="toggleDesktopNotification()" class="ctrl-pill" title="실시간 속보 바탕화면 알림" aria-label="실시간 속보 바탕화면 알림 전환">
+            <i id="notifIcon" class="fa-solid fa-bell-slash text-[11px]" style="color:var(--text-muted);"></i>
+            <span class="hidden sm:inline">알림 OFF</span>
           </button>
 
-          <button id="btnNotifPosToggle" onclick="toggleToastPosition()" class="ctrl-pill hidden md:inline-flex" title="43인치 모니터 HUD 알림 위치 전환">
+          <button id="btnNotifPosToggle" onclick="toggleToastPosition()" class="ctrl-pill hidden md:inline-flex" title="실시간 속보 알림 위치 전환" aria-label="실시간 속보 알림 위치 전환">
             <i class="fa-solid fa-crosshairs text-[11px]" style="color:var(--blue);"></i>
-            <span id="notifPosText">상단중앙</span>
+            <span id="notifPosText">우측하단</span>
           </button>
 
-          <button id="btnSoundToggle" onclick="toggleSoundAlert()" class="ctrl-pill" title="속보 도착 차임벨 소리">
-            <i id="soundIcon" class="fa-solid fa-volume-high text-[11px]" style="color:var(--amber);"></i>
-            <span class="hidden sm:inline">소리 ON</span>
+          <button id="btnSoundToggle" onclick="toggleSoundAlert()" class="ctrl-pill" title="속보 도착 차임벨 소리" aria-label="속보 도착 소리 알림 전환">
+            <i id="soundIcon" class="fa-solid fa-volume-xmark text-[11px]" style="color:var(--text-muted);"></i>
+            <span class="hidden sm:inline">소리 OFF</span>
           </button>
 
-          <button id="btnThemeToggle" onclick="toggleTheme()" class="icon-btn" title="화이트 / 다크 모드 전환">🌙</button>
+          <button id="btnThemeToggle" onclick="toggleTheme()" class="icon-btn" title="화이트 / 다크 모드 전환" aria-label="화이트 다크 모드 전환">🌙</button>
 
-          <!-- 고수님 전용 집무실 버튼 (관리자 PIN 해제 시에만 노출!) -->
-          <button id="btnMasterHub" onclick="openMasterHubModal()" class="btn-master-pill hidden" title="천마뇌검 전용 집무실 (애프터마켓 · 마감 주도주시황)">
+          <!-- 관리자 전용 집무실 버튼 (관리자 PIN 해제 시에만 노출) -->
+          <button id="btnMasterHub" onclick="openMasterHubModal()" class="btn-master-pill hidden" title="관리자 전용 데스크 (애프터마켓 · 마감 주도주시황)" aria-label="관리자 데스크 열기">
             <i class="fa-solid fa-crown text-[11px]"></i>
             <span id="masterHubBtnText">집무실</span>
           </button>
@@ -422,11 +430,11 @@
         </div>
 
         <div class="flex items-center gap-2 py-1.5 shrink-0">
-          <button onclick="refreshCurrentMode()" class="ctrl-pill" title="현재 탭 실시간 강제 새로고침">
+          <button onclick="refreshCurrentMode()" class="ctrl-pill" title="현재 탭 실시간 강제 새로고침" aria-label="현재 탭 새로고침">
             <i id="refreshIcon" class="fa-solid fa-arrows-rotate text-[11px]" style="color:var(--accent);"></i>
             <span class="hidden sm:inline">새로고침</span>
           </button>
-          <a href="https://market-insight-lab.onrender.com/#main" target="_blank" rel="noopener" class="btn-sister-nav" title="자매 사이트: 마켓 인사이트 랩 열기">
+          <a id="btnSisterNavHeader" href="https://market-insight-lab.onrender.com/?utm_source=morning_curator#main" target="_blank" rel="noopener" class="btn-sister-nav" title="자매 사이트: 마켓 인사이트 랩 (장전뉴스 전문 · 종목 X-Ray) 열기">
             <span>🧪 마켓 인사이트 랩</span>
             <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
           </a>
@@ -439,32 +447,32 @@
   <main class="page-container">
 
     <!-- 글로벌 매크로 지수 요약 바 -->
-    <div class="index-bar">
-      <div class="flex items-center gap-2 overflow-x-auto flex-1 py-0.5" style="scrollbar-width:none;">
+    <div class="index-bar flex-wrap">
+      <div class="flex items-center gap-2 flex-wrap flex-1 min-w-0 py-0.5">
         <span class="text-xs font-extrabold shrink-0 flex items-center gap-1.5" style="color:var(--text-muted);">
           <span class="w-2 h-2 rounded-full" style="background:var(--accent);"></span>
           <span>글로벌 지수</span>
         </span>
-        <div id="tickerBar" class="flex items-center gap-2 shrink-0">
+        <div id="tickerBar" class="flex items-center gap-1.5 flex-wrap">
           <span class="text-xs animate-pulse" style="color:var(--text-muted);">글로벌 지수 실시간 동기화 중...</span>
         </div>
       </div>
-      <button onclick="copyIndicesOnly()" class="ctrl-pill shrink-0" title="글로벌 지수 텍스트 원클릭 복사">
+      <button onclick="copyIndicesOnly()" class="ctrl-pill shrink-0" title="글로벌 지수 텍스트 원클릭 복사" aria-label="글로벌 지수 복사">
         <i class="fa-regular fa-copy text-[11px]"></i>
         <span class="hidden sm:inline">지수 복사</span>
       </button>
     </div>
 
     <!-- ------------------------------------------------------------- -->
-    <!-- [VIEW 1] 🌅 실시간 속보 스트림 (우측 불필요 브리핑 담기 데스크 완전 제거!) -->
+    <!-- [VIEW 1] 🌅 실시간 속보 스트림 -->
     <!-- ------------------------------------------------------------- -->
     <div id="morningView" class="narrow-container space-y-3.5 relative">
 
       <!-- 상단 핫박스: 다빈도 언급 종목 & 장전 핵심이슈 드로어 오픈 -->
       <section class="mil-card !py-3 !px-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap">
           <span class="pill pill-amber shrink-0">🔥 오늘 다빈도 언급</span>
-          <div id="morningHotChips" class="flex items-center gap-1.5 overflow-x-auto py-0.5" style="scrollbar-width:none;">
+          <div id="morningHotChips" class="flex flex-wrap items-center gap-1.5 py-0.5">
             <span class="text-xs" style="color:var(--text-muted);">집계 중...</span>
           </div>
         </div>
@@ -993,11 +1001,11 @@
         <div class="flex flex-wrap items-center gap-2 font-semibold">
           <strong style="color:var(--text-main);">모닝 증시 큐레이터</strong>
           <span>·</span>
-          <a href="https://market-insight-lab.onrender.com/#main" target="_blank" rel="noopener" style="color:var(--accent); font-weight:800; text-decoration:none;">🧪 자매 사이트: 마켓 인사이트 랩 바로가기 ↗</a>
+          <a href="https://market-insight-lab.onrender.com/?utm_source=morning_curator#main" target="_blank" rel="noopener" style="color:var(--accent); font-weight:800; text-decoration:none;">📈 장전뉴스 전문 · 종목 3초 X-Ray는 마켓 인사이트 랩에서 →</a>
           <span>·</span>
           <a href="https://t.me/cmng_lab" target="_blank" rel="noopener" style="color:var(--text-muted); text-decoration:none;">📢 텔레그램 채널 (t.me/cmng_lab)</a>
         </div>
-        <button id="footerAdminBtn" onclick="openAdminPinModal()" class="text-[11px] px-2.5 py-1 rounded-full transition" style="background:var(--bg-subtle); border:1px solid var(--border); color:var(--text-muted);" title="고수님 전용 집무실 잠금 해제 (Ctrl+Shift+M)">
+        <button id="footerAdminBtn" onclick="openAdminPinModal()" class="text-[11px] px-2.5 py-1 rounded-full transition" style="background:var(--bg-subtle); border:1px solid var(--border); color:var(--text-muted);" title="관리자 데스크 잠금 해제 (Ctrl+Shift+M)">
           🔒 관리자
         </button>
       </div>
@@ -1056,8 +1064,8 @@
     </div>
   </div>
 
-  <!-- [43인치 대화면 맞춤] 실시간 속보 HUD 배너 -->
-  <div id="breakingNewsBanner" onmouseenter="pauseBreakingNewsTimer()" onmouseleave="resumeBreakingNewsTimer()" style="top: 32px; left: 50%; transform: translateX(-50%);" class="fixed z-[9999] opacity-0 pointer-events-none transition-all duration-300 max-w-2xl w-[92vw] md:w-[700px]">
+  <!-- 실시간 속보 HUD 배너 -->
+  <div id="breakingNewsBanner" onmouseenter="pauseBreakingNewsTimer()" onmouseleave="resumeBreakingNewsTimer()" style="bottom: 20px; right: 20px;" class="fixed z-[9999] opacity-0 pointer-events-none transition-all duration-300 max-w-md w-[92vw] sm:w-[440px]">
     <div class="bg-slate-900/95 backdrop-blur-md text-white p-4 sm:p-5 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] border-2 border-emerald-500/90 flex flex-col space-y-2.5 relative">
       <div class="flex items-center justify-between pb-2 border-b border-slate-700/80">
         <div class="flex items-center space-x-2">
@@ -1322,7 +1330,7 @@
       <!-- 메뉴 카드 목록 -->
       <div class="p-5 space-y-3 bg-[#f7f8fa] dark:bg-slate-950">
         <div class="text-[11px] text-stone-500 dark:text-stone-400 font-medium pb-0.5">
-          ※ 제자 화면에는 노출되지 않는 고수님 전용 시황 작성 및 관리 기능입니다.
+          ※ 일반 화면에는 노출되지 않는 관리자 전용 시황 작성 및 관리 기능입니다.
         </div>
 
         <!-- 1. 애프터마켓 특징주 -->
@@ -1360,7 +1368,7 @@
               <i class="fa-solid fa-mobile-screen-button"></i>
             </div>
             <div>
-              <div class="font-extrabold text-sm text-stone-900 dark:text-stone-100 group-hover:text-emerald-600 transition">📱 제자 스마트폰 화면 공유 (비용 0원)</div>
+              <div class="font-extrabold text-sm text-stone-900 dark:text-stone-100 group-hover:text-emerald-600 transition">📱 모바일 · 태블릿 화면 공유</div>
               <div class="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">외부 LTE/아이폰 접속 무료 보안 주소 발급 및 카톡 복사</div>
             </div>
           </div>
@@ -1406,10 +1414,10 @@
     let isInitialNewsLoad = true;
 
     // 알림 설정 (기본 ON)
-    let desktopNotifEnabled = localStorage.getItem('desktop_notif') !== 'false';
-    let soundAlertEnabled = localStorage.getItem('sound_alert') !== 'false';
-    // 알림 위치 설정 (43인치 대형 화면 최적화: 기본값 'top-center' 화면 상단 중앙)
-    let toastPosition = localStorage.getItem('toast_position') || 'top-center';
+    let desktopNotifEnabled = localStorage.getItem('desktop_notif') === 'true';
+    let soundAlertEnabled = localStorage.getItem('sound_alert') === 'true';
+    // 알림 위치 설정 (기본값 'bottom-right' 화면 우측 하단 — 상단 브랜드/탭 가림 방지)
+    let toastPosition = localStorage.getItem('toast_position') || 'bottom-right';
 
     // 테마 설정 (마켓 인사이트 랩 1:1 화이트 / 다크 모드 동기화)
     let currentTheme = localStorage.getItem('app_theme') === 'dark' ? 'dark' : 'light';
@@ -1537,7 +1545,7 @@
           }
           syncAdminUI();
           closeAdminPinModal();
-          showToast('👑 집무실 잠금 해제', '상단에 고수님 전용 집무실 버튼이 활성화되었습니다.');
+          showToast('👑 집무실 잠금 해제', '상단에 관리자 데스크 버튼이 활성화되었습니다.');
           openMasterHubModal();
         } else {
           showToast('인증 실패', '관리자 PIN 번호가 일치하지 않습니다.', 3000, 'error');
@@ -1687,23 +1695,13 @@
       updateToastPositionUI();
 
       const posNames = {
-        'top-center': '화면 상단 중앙 (43인치 모니터 최적화)',
+        'top-center': '화면 상단 (헤더 아래)',
         'center': '화면 정중앙 (대형 팝업)',
-        'bottom-right': '우측 하단 (기본 구석)'
+        'bottom-right': '우측 하단 (기본 추천)'
       };
       
-      // 위치 변경 즉시 웹 토스트 + 데스크톱 HTS 최상단 HUD 동시 테스트 팝업!
-      showToast('🎯 알림 위치 변경 완료', `앞으로 모든 뉴스 속보가 [${posNames[toastPosition]}]에 큼직하게 뜹니다.`);
-      fetch('/api/trigger_hud', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: `[알림 위치 설정 완료] HTS를 보고 계셔도 화면 ${posNames[toastPosition]}에 이 속보창이 뜹니다!`,
-          source: '모닝큐레이터',
-          link: 'http://localhost:5000',
-          position: toastPosition
-        })
-      }).catch(() => {});
+      // 위치 변경 시 웹 토스트 표시
+      showToast('🎯 알림 위치 변경 완료', `앞으로 속보 알림이 [${posNames[toastPosition]}]에 표시됩니다.`);
     }
 
     function updateToastPositionUI() {
@@ -1728,7 +1726,7 @@
     function applyToastPosition(el) {
       if (!el) return;
       if (toastPosition === 'top-center') {
-        el.style.top = '32px';
+        el.style.top = '118px';
         el.style.bottom = 'auto';
         el.style.left = '50%';
         el.style.right = 'auto';
@@ -1741,9 +1739,9 @@
         el.style.transform = 'translate(-50%, -50%)';
       } else { // bottom-right
         el.style.top = 'auto';
-        el.style.bottom = '32px';
+        el.style.bottom = '20px';
         el.style.left = 'auto';
-        el.style.right = '32px';
+        el.style.right = '20px';
         el.style.transform = 'none';
       }
     }
@@ -1953,26 +1951,26 @@
 
       if (mode === 'morning') {
         if (morningView) morningView.classList.remove('hidden');
-        if (tabMorning) tabMorning.className = 'mnav-tab active';
+        if (tabMorning) { tabMorning.className = 'mnav-tab active'; tabMorning.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
       } else if (mode === 'sihwang') {
         if (sihwangView) sihwangView.classList.remove('hidden');
-        if (tabSihwang) tabSihwang.className = 'mnav-tab active';
+        if (tabSihwang) { tabSihwang.className = 'mnav-tab active'; tabSihwang.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
         if (!sihwangIssuesData || !sihwangWatchlistData) {
           loadSihwangData();
         }
       } else if (mode === 'charts') {
         if (chartsView) chartsView.classList.remove('hidden');
-        if (tabCharts) tabCharts.className = 'mnav-tab active';
+        if (tabCharts) { tabCharts.className = 'mnav-tab active'; tabCharts.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
         loadChartsData(false);
       } else if (mode === 'futures') {
         if (futuresView) futuresView.classList.remove('hidden');
-        if (tabFutures) tabFutures.className = 'mnav-tab active';
+        if (tabFutures) { tabFutures.className = 'mnav-tab active'; tabFutures.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
         if (!macroData) {
           loadFuturesAndMacroData();
         }
       } else if (mode === 'calendar') {
         if (calendarView) calendarView.classList.remove('hidden');
-        if (tabCalendar) tabCalendar.className = 'mnav-tab active';
+        if (tabCalendar) { tabCalendar.className = 'mnav-tab active'; tabCalendar.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }
         if (!calendarData) {
           loadCalendarData(currentCalMonth);
         }
@@ -1988,6 +1986,11 @@
         if (!closingData) {
           loadClosingData();
         }
+      }
+      const sisBtn = document.getElementById('btnSisterNavHeader');
+      if (sisBtn) {
+        const sisHash = mode === 'sihwang' ? '#pulse' : (mode === 'charts' || mode === 'futures' ? '#stock' : (mode === 'calendar' ? '#insight' : '#main'));
+        sisBtn.href = `https://market-insight-lab.onrender.com/?utm_source=morning_curator${sisHash}`;
       }
       syncAdminUI();
     }
@@ -2125,12 +2128,12 @@
       return `<svg viewBox="0 0 ${W} ${H}" class="w-full h-full block" preserveAspectRatio="none">${out}</svg>`;
     }
 
-    // 코스피200 선물 일중 실시간 차트 SVG (미결제약정 / 비차익)
-    function renderKpIntradayChart(pts, baseVal, label) {
+    // 코스피200 선물 일중 실시간 차트 SVG (미결제약정 / 비차익) + 시간축
+    function renderKpIntradayChart(pts, baseVal, label, timeLabels = []) {
       if (!Array.isArray(pts) || pts.length < 2) {
         return `<div class="h-32 flex items-center justify-center text-xs text-stone-400">장중(08:45~)에 실시간으로 데이터가 누적됩니다.</div>`;
       }
-      const W = 520, H = 140, L = 46, R = 12, T = 12, B = 20;
+      const W = 520, H = 148, L = 46, R = 14, T = 12, B = 24;
       const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
       const vals = pts.map(p => Number(p[1]));
       if (baseVal !== null && baseVal !== undefined) vals.push(Number(baseVal));
@@ -2148,6 +2151,22 @@
         const yy = y(v).toFixed(1);
         grid += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="currentColor" stroke-opacity="0.08"/>`;
         grid += `<text x="${L - 6}" y="${Number(yy) + 3}" text-anchor="end" font-size="10" font-family="monospace" fill="#94a3b8">${macroFmt(v)}</text>`;
+      }
+
+      const fmtTsHm = (tsVal) => {
+        if (tsVal > 1e9) {
+          const dt = new Date(tsVal * 1000);
+          return dt.toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour12: false, hour: '2-digit', minute: '2-digit' });
+        }
+        return '';
+      };
+      const startLbl = timeLabels[0] || fmtTsHm(t0);
+      const midLbl = timeLabels[Math.floor(timeLabels.length / 2)] || fmtTsHm((t0 + t1) / 2);
+      const endLbl = timeLabels[timeLabels.length - 1] || fmtTsHm(t1);
+      if (startLbl || endLbl) {
+        grid += `<text x="${L}" y="${H - 5}" text-anchor="start" font-size="9.5" font-family="monospace" fill="#94a3b8">${escapeHtml(startLbl)}</text>`;
+        if (midLbl) grid += `<text x="${((L + W - R) / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="9.5" font-family="monospace" fill="#94a3b8">${escapeHtml(midLbl)}</text>`;
+        grid += `<text x="${W - R}" y="${H - 5}" text-anchor="end" font-size="9.5" font-family="monospace" fill="#94a3b8">${escapeHtml(endLbl)}</text>`;
       }
 
       const lineD = pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
@@ -2258,10 +2277,12 @@
       if (chartsBox) {
         const oiSvg = renderKpIntradayChart(d.oi_points, d.oi_prev, "미결제약정");
         let nonarbPts = [];
+        let nonarbTimes = [];
         if (prog && prog.series && prog.series.length) {
           nonarbPts = prog.series.map((r, i) => [i, Number(r.nonarb)]);
+          nonarbTimes = prog.series.map(r => r.time || '');
         }
-        const nonarbSvg = renderKpIntradayChart(nonarbPts, 0, "비차익 순매수");
+        const nonarbSvg = renderKpIntradayChart(nonarbPts, 0, "비차익 순매수", nonarbTimes);
 
         chartsBox.innerHTML = `
           <div class="mil-subcard">
@@ -2314,7 +2335,10 @@
             <div class="mil-subcard cursor-pointer transition hover:-translate-y-0.5" style="border-color:var(--accent-border);" onclick="openMacroModal(${originalIdx})">
               <div class="flex items-center justify-between mb-1">
                 <span class="text-xs font-extrabold truncate">${escapeHtml(it.label)}</span>
-                <span class="pill pill-emerald mono !text-[10px]">${escapeHtml(it.unit)}</span>
+                <div class="flex items-center gap-1 shrink-0">
+                  ${it.is_stale ? '<span class="pill pill-amber !text-[9.5px] !py-0 !px-1.5" title="최신 영업일 대비 갱신 지연">지연</span>' : ''}
+                  <span class="pill pill-emerald mono !text-[10px]">${escapeHtml(it.unit)}</span>
+                </div>
               </div>
               <div class="flex items-baseline justify-between my-1.5">
                 <span class="mono text-xl font-black">${L ? macroFmt(L[1]) : "-"}</span>
@@ -2369,7 +2393,10 @@
               <div class="mil-subcard cursor-pointer transition hover:-translate-y-0.5" onclick="openMacroModal(${originalIdx})">
                 <div class="flex items-center justify-between mb-1">
                   <span class="text-xs font-extrabold truncate">${escapeHtml(it.label)}</span>
-                  <span class="text-[10px] mono shrink-0 ml-1" style="color:var(--text-muted);">${escapeHtml(it.unit)}</span>
+                  <div class="flex items-center gap-1 shrink-0 ml-1">
+                    ${it.is_stale ? '<span class="pill pill-amber !text-[9.5px] !py-0 !px-1.5" title="최신 영업일 대비 갱신 지연">지연</span>' : ''}
+                    <span class="text-[10px] mono" style="color:var(--text-muted);">${escapeHtml(it.unit)}</span>
+                  </div>
                 </div>
                 <div class="flex items-baseline justify-between my-1">
                   <span class="mono text-base font-black">${L ? macroFmt(L[1]) : "-"}</span>
@@ -2545,7 +2572,9 @@
       const daysInMonth = new Date(y, m + 1, 0).getDate();
       const prevMonthDays = new Date(y, m, 0).getDate();
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = (calendarData && calendarData.today)
+        ? calendarData.today
+        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
       // 필터링 적용된 이벤트 맵 (date -> events)
       const evMap = {};
@@ -2642,25 +2671,48 @@
         return;
       }
 
-      list.innerHTML = filtered.map(ev => {
+      const todayStr = (calendarData && calendarData.today)
+        ? calendarData.today
+        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+      const renderEventCard = (ev, isPast = false) => {
         const isImp = ev.important;
+        const t = ev.title || '';
+        const isUs = /FOMC|미국|미 |CPI|PCE|GDP|고용|마이크론|엔비디아|애플|테슬라|실업/.test(t);
+        const mktTag = isUs ? '<span class="text-[10px] mr-1" title="미국 일정">🇺🇸</span>' : '<span class="text-[10px] mr-1" title="국내 일정">🇰🇷</span>';
+        const fomcBadge = /FOMC/i.test(t) ? '<span class="px-1 py-0.2 rounded text-[9.5px] font-extrabold bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 ml-1">금리결정</span>' : '';
         return `
           <div onclick="openCalendarEventModal('${escapeHtml(ev.id)}')" 
-               class="p-3 rounded-xl bg-stone-50 dark:bg-slate-950 border ${isImp ? 'border-amber-400 ring-1 ring-amber-400/30' : 'border-stone-200 dark:border-slate-800'} hover:border-emerald-400 transition cursor-pointer shadow-2xs group">
+               class="p-3 rounded-xl bg-stone-50 dark:bg-slate-950 border ${isImp ? 'border-amber-400 ring-1 ring-amber-400/30' : 'border-stone-200 dark:border-slate-800'} ${isPast ? 'opacity-65' : ''} hover:border-emerald-400 transition cursor-pointer shadow-2xs group">
             <div class="flex items-center justify-between text-[11px] mb-1">
               <span class="font-mono font-bold text-stone-500 flex items-center">
                 <i class="fa-regular fa-clock mr-1 text-emerald-600"></i>${ev.date} ${ev.time || ''}
               </span>
-              <span class="px-1.5 py-0.2 rounded font-bold text-[10px] bg-stone-200 dark:bg-slate-800 text-stone-700 dark:text-slate-300">${escapeHtml(ev.kind)}</span>
+              <span class="px-1.5 py-0.2 rounded font-bold text-[10px] bg-stone-200 dark:bg-slate-800 text-stone-700 dark:text-slate-300">${escapeHtml(ev.kind)}${fomcBadge}</span>
             </div>
             <div class="font-extrabold text-xs text-stone-900 dark:text-stone-100 group-hover:text-emerald-600 transition flex items-center">
-              ${isImp ? '<span class="text-amber-500 mr-1 shrink-0">⭐</span>' : ''}
+              ${mktTag}${isImp ? '<span class="text-amber-500 mr-1 shrink-0">⭐</span>' : ''}
               <span>${escapeHtml(ev.title)}</span>
             </div>
             ${ev.memo ? `<div class="text-[11px] text-stone-500 dark:text-stone-400 mt-1 truncate">→ ${escapeHtml(ev.memo)}</div>` : ''}
           </div>
         `;
-      }).join('');
+      };
+
+      const upcoming = filtered.filter(ev => (ev.date || '') >= todayStr);
+      const past = filtered.filter(ev => (ev.date || '') < todayStr);
+      let outHtml = upcoming.map(ev => renderEventCard(ev, false)).join('');
+      if (past.length > 0) {
+        outHtml += `
+          <details class="pt-1">
+            <summary class="cursor-pointer text-[11px] font-bold py-1.5 px-2 rounded-lg select-none" style="color:var(--text-muted); background:var(--bg-subtle);">
+              지난 일정 ${past.length}건 접어두기 / 펼쳐보기
+            </summary>
+            <div class="space-y-2 mt-2">${past.map(ev => renderEventCard(ev, true)).join('')}</div>
+          </details>
+        `;
+      }
+      list.innerHTML = outHtml;
     }
 
     function navigateCalendarMonth(delta) {
@@ -2758,8 +2810,15 @@
       if (!wlData) return;
       const themeBox = document.getElementById('topThemesLeaderboard');
       if (themeBox && wlData.groups) {
+        const themeScore = (g) => {
+          const avg = Number(g.avg_rate || 0);
+          const eok = Math.max(Number(g.total_eok || 0), 1);
+          // 거래대금 100억 미만 소형 테마는 주도 테마에서 감점하여 거래대금·등락률 균형 반영
+          const weight = eok >= 100 ? Math.log10(eok) : 0.4;
+          return avg * weight;
+        };
         const topThemes = [...wlData.groups]
-          .sort((a, b) => (b.avg_rate || 0) - (a.avg_rate || 0))
+          .sort((a, b) => themeScore(b) - themeScore(a))
           .slice(0, 6);
         themeBox.innerHTML = topThemes.map((g, idx) => {
           const avg = Number(g.avg_rate || 0);
@@ -3060,11 +3119,12 @@
           `;
         }).join('');
 
+        const isCollapsed = idx >= 4;
         return `
           <div class="board-sector-card" id="boardCard_${idx}" data-theme-name="${escapeHtml(g.name)}">
             <div class="board-card-header" onclick="toggleBoardSector('${idx}')">
               <div class="flex items-center gap-1.5 min-w-0 pr-1">
-                <i id="boardCaret_${idx}" class="fa-solid fa-caret-down text-[10px] transition-transform" style="color:var(--text-muted);"></i>
+                <i id="boardCaret_${idx}" class="fa-solid fa-caret-down text-[10px] transition-transform" style="color:var(--text-muted); transform:${isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)'};"></i>
                 <span class="mono text-[10.5px] font-extrabold" style="color:var(--accent);">${idx + 1}</span>
                 <span class="font-extrabold text-xs truncate">${escapeHtml(g.name)}</span>
                 <span class="text-[10px] mono" style="color:var(--text-muted);">(${(g.rows || []).length})</span>
@@ -3074,7 +3134,7 @@
                 <span class="text-xs font-black ${rateColor}">${sign}${avg.toFixed(2)}%</span>
               </div>
             </div>
-            <div id="boardTable_${idx}" class="board-table-wrap">
+            <div id="boardTable_${idx}" class="board-table-wrap ${isCollapsed ? 'hidden' : ''}">
               <table class="board-stock-table">
                 <thead>
                   <tr>
@@ -3841,23 +3901,33 @@
       try { sessionStorage.setItem('msc_hud_recent', JSON.stringify(recentHudHistory)); } catch (e) {}
     }
 
+    let currentHudNewsIds = new Set();
+
     function renderRecentBreakingBox() {
       const sec = document.getElementById('recentBreakingSection');
       const box = document.getElementById('recentBreakingList');
       if (!sec || !box) return;
 
-      // 최근 35분 이내 도착한 실시간 속보 또는 세션 중 HUD 알림으로 포착된 기사 최대 4건 상단 고정!
-      const freshNaver = allNews.filter(n => (n.channel === 'naver' || !n.channel) && (n.age_sec !== undefined ? n.age_sec <= 2100 : false));
+      // 최근 60분(3600초) 이내 도착한 실시간 증시 속보만 상단 고정 (오래된 기사/휴장 오보 차단)
+      const nowSec = Math.floor(Date.now() / 1000);
+      const isWithin60m = (it) => {
+        if (!it) return false;
+        if (it.timestamp) return (nowSec - Number(it.timestamp)) <= 3600;
+        return it.age_sec !== undefined && it.age_sec <= 3600;
+      };
+      const freshNaver = allNews.filter(n => (n.channel === 'naver' || !n.channel) && isWithin60m(n));
       const merged = [];
       const seen = new Set();
-      [...recentHudHistory, ...freshNaver].forEach(it => {
+      [...recentHudHistory.filter(isWithin60m), ...freshNaver].forEach(it => {
         if (!it || !it.id || seen.has(it.id)) return;
-        const latestCopy = allNews.find(x => x.id === it.id) || it;
+        const latestCopy = allNews.find(x => x.id === it.id);
+        if (!latestCopy) return;
         seen.add(it.id);
         merged.push(latestCopy);
       });
 
       const topRecent = merged.slice(0, 4);
+      currentHudNewsIds = new Set(topRecent.map(x => x.id));
       if (!topRecent.length) {
         sec.classList.add('hidden');
         return;
@@ -4007,6 +4077,9 @@
       const nowTimestamp = now.getTime() / 1000;
 
       const filtered = allNews.filter(n => {
+        if (!qLower && selectedTheme === 'all' && selectedTime === 'all' && currentHudNewsIds.has(n.id)) {
+          return false;
+        }
         if (selectedTheme !== 'all') {
           if (!n.tags || !n.tags.includes(selectedTheme)) return false;
         }

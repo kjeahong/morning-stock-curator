@@ -52,7 +52,25 @@ else:
 ENV_ADMIN_PIN = (os.environ.get('MSC_ADMIN_PIN') or os.environ.get('MIL_ADMIN_PIN') or '').strip()
 ADMIN_PIN = ENV_ADMIN_PIN or '1234'
 MIL_VERIFY_URL = (os.environ.get('MIL_VERIFY_URL') or 'https://market-insight-lab.onrender.com/api/admin/verify').strip()
+IS_PRODUCTION = bool(os.environ.get('RENDER') or os.environ.get('APP_ENV', '').lower() == 'production')
 _verified_pin_cache = {'hash': '', 'expires': 0.0}
+_admin_fail_tracker = {}  # ip -> {'count': int, 'locked_until': float}
+
+
+@app.hook('after_request')
+def add_security_headers():
+    response.set_header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    response.set_header('X-Frame-Options', 'SAMEORIGIN')
+    response.set_header('X-Content-Type-Options', 'nosniff')
+    response.set_header('Referrer-Policy', 'strict-origin-when-cross-origin')
+    response.set_header(
+        'Content-Security-Policy',
+        "default-src 'self' https: data: blob:; "
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com https://cdnjs.cloudflare.com; "
+        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
+        "img-src 'self' data: blob: https:; "
+        "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com https://cdnjs.cloudflare.com;"
+    )
 
 
 def verify_admin_pin(pin: str) -> bool:
@@ -119,6 +137,24 @@ def index():
 @app.route('/favicon.ico')
 def serve_favicon():
     return static_file('favicon.svg', root=os.path.join(BASE_DIR, 'static'), mimetype='image/svg+xml')
+
+@app.route('/robots.txt')
+def serve_robots():
+    response.content_type = 'text/plain; charset=utf-8'
+    return (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "Disallow: /api/\n"
+        "Sitemap: https://morning-stock-curator.onrender.com/sitemap.xml\n"
+    )
+
+@app.route('/sitemap.xml')
+def serve_sitemap():
+    response.content_type = 'application/xml; charset=utf-8'
+    base = 'https://morning-stock-curator.onrender.com'
+    urls = ['/', '/#morning', '/#sihwang', '/#charts', '/#futures', '/#calendar']
+    items = ''.join(f"<url><loc>{base}{u}</loc><changefreq>hourly</changefreq></url>" for u in urls)
+    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
 
 @app.route('/static/<filename:path>')
 def serve_static(filename):
@@ -235,6 +271,9 @@ def get_local_ip():
 
 @app.route('/api/network/info')
 def api_network_info():
+    if IS_PRODUCTION:
+        response.status = 404
+        return json_response({'status': 'error', 'message': 'Not available in production'})
     ip = get_local_ip()
     port = request.environ.get('SERVER_PORT', 5000)
     t_status = tunnel_helper.get_tunnel_status()
@@ -249,17 +288,26 @@ def api_network_info():
 
 @app.route('/api/tunnel/start')
 def api_tunnel_start():
+    if IS_PRODUCTION:
+        response.status = 404
+        return json_response({'status': 'error', 'message': 'Not available in production'})
     port = int(request.environ.get('SERVER_PORT', 5000))
     res = tunnel_helper.start_tunnel(port)
     return json_response(res)
 
 @app.route('/api/tunnel/status')
 def api_tunnel_status():
+    if IS_PRODUCTION:
+        response.status = 404
+        return json_response({'status': 'error', 'message': 'Not available in production'})
     res = tunnel_helper.get_tunnel_status()
     return json_response(res)
 
 @app.route('/api/tunnel/stop')
 def api_tunnel_stop():
+    if IS_PRODUCTION:
+        response.status = 404
+        return json_response({'status': 'error', 'message': 'Not available in production'})
     res = tunnel_helper.stop_tunnel()
     return json_response(res)
 
@@ -330,10 +378,23 @@ def api_refresh():
 @app.route('/api/admin/verify', method=['POST'])
 def api_admin_verify():
     try:
+        client_ip = (request.environ.get('HTTP_X_FORWARDED_FOR') or request.environ.get('REMOTE_ADDR') or 'local').split(',')[0].strip()
+        now_ts = time.time()
+        rec = _admin_fail_tracker.get(client_ip)
+        if rec and rec.get('locked_until', 0) > now_ts:
+            wait_sec = int(rec['locked_until'] - now_ts)
+            response.status = 429
+            return json_response({'status': 'error', 'valid': False, 'message': f'인증 시도가 너무 많습니다. {wait_sec}초 후 다시 시도해 주세요.'})
+
         payload = request.json or {}
         pin = str(payload.get('pin') or '').strip()
         if verify_admin_pin(pin):
+            _admin_fail_tracker.pop(client_ip, None)
             return json_response({'status': 'ok', 'valid': True})
+
+        fails = (rec['count'] + 1) if rec else 1
+        locked_until = (now_ts + 300) if fails >= 5 else 0.0
+        _admin_fail_tracker[client_ip] = {'count': fails, 'locked_until': locked_until}
         response.status = 403
         return json_response({'status': 'error', 'valid': False, 'message': '관리자 PIN이 일치하지 않습니다.'})
     except Exception as e:
@@ -342,13 +403,22 @@ def api_admin_verify():
 
 @app.route('/api/trigger_hud', method=['GET', 'POST'])
 def api_trigger_hud():
-    """브라우저 또는 외부 호출을 받아 바탕화면 최상단(HTS 위)에 큼직한 HUD 속보창 표시"""
+    """브라우저 또는 외부 호출을 받아 바탕화면 최상단(HTS 위)에 큼직한 HUD 속보창 표시 (운영 서버에서는 비활성화)"""
+    if IS_PRODUCTION:
+        response.status = 403
+        return json_response({'status': 'error', 'message': 'HUD trigger is local-only'})
     try:
+        remote_ip = (request.environ.get('REMOTE_ADDR') or '').strip()
+        if remote_ip not in ('127.0.0.1', '::1', 'localhost'):
+            pin_hdr = (request.headers.get('X-Admin-Pin') or '').strip()
+            if not verify_admin_pin(pin_hdr):
+                response.status = 403
+                return json_response({'status': 'error', 'message': 'Unauthorized HUD request'})
         data = request.json or {}
         title = data.get('title') or request.params.get('title', '실시간 증시 속보')
         source = data.get('source') or request.params.get('source', '속보')
         link = data.get('link') or request.params.get('link', '')
-        pos = data.get('position') or request.params.get('position', 'top-center')
+        pos = data.get('position') or request.params.get('position', 'bottom-right')
         show_desktop_hud(title=title, source=source, link=link, position=pos)
         return json_response({'status': 'ok'})
     except Exception as e:

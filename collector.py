@@ -234,6 +234,38 @@ def parse_time_str(time_str):
     dt_kst, clock_t, rel_t, disp_t, age_s = _format_kst_time_fields(now, now)
     return dt_kst, disp_t, clock_t, rel_t, age_s
 
+
+_NEWS_BLACKLIST_RE = re.compile(
+    r'(시승기|호캉스|경마|부고|별세|화촉|결혼식|출산|농민신문|성금\s*기탁|성금\s*전달|'
+    r'그래피티|군심|모듈러\s*아파트|아파트\s*분양|청약\s*당첨|월세\s*수익|전세\s*사기|'
+    r'공모전|배스킨라빈스|삼다수|맛집\s*탐방|여행지\s*추천|레시피|아이돌|예능\s*프로그램|'
+    r'프로야구|프로축구|사은품|할인\s*행사|이벤트\s*진행|노동절|추석\s*휴장|설\s*연휴\s*휴장|'
+    r'동네\s*카페|반려견|반려묘|다이어트\s*비법|로또\s*당첨)'
+)
+_NEWS_MARKET_WHITE_RE = re.compile(
+    r'(코스피|코스닥|주식|증시|주가|수급|외국인|기관|개인\s*순매수|실적|공시|영업이익|매출|'
+    r'수주|반도체|HBM|DRAM|NAND|AI|인공지능|로봇|배터리|2차전지|원전|전력망|방산|우주|바이오|제약|'
+    r'환율|원달러|금리|기준금리|국채|연준|FOMC|CPI|PCE|GDP|유가|WTI|구리|금값|금가격|'
+    r'나스닥|S&P|다우|필라델피아|뉴욕증시|월가|엔비디아|테슬라|마이크론|애플|마이크로소프트|TSMC|브로드컴|'
+    r'삼성전자|SK하이닉스|현대차|기아|LG|POSCO|한화|두산|네이버|카카오|셀트리온|에코프로|'
+    r'상장|IPO|유상증자|무상증자|자사주|배당|밸류업|관세|수출|무역|ETF|선물|옵션|비트코인|이더리움|'
+    r'특징주|상한가|하한가|급등|급락|신고가|목표가|투자의견|매수|매도|컨센서스|리포트|증권사)'
+)
+
+
+def _is_relevant_market_news(title, lede='', sec_name=''):
+    text = f"{title or ''} {lede or ''}".strip()
+    if not text or len(title or '') < 5:
+        return False
+    if _NEWS_BLACKLIST_RE.search(text):
+        return False
+    if sec_name in ('산업/기업', '글로벌경제'):
+        return bool(_NEWS_MARKET_WHITE_RE.search(text))
+    # 증권속보/미증시/장전공시 등도 명백한 비증시 생활성 기사는 화이트리스트로 한 번 더 검수
+    if sec_name == '증권속보' or '미증시' in sec_name or '공시' in sec_name:
+        return True
+    return bool(_NEWS_MARKET_WHITE_RE.search(text))
+
 def get_market_indices():
     """야후 파이낸스 기반 주요 지수 및 환율/유가/금리 수집"""
     now = time.time()
@@ -335,6 +367,8 @@ def fetch_naver_breaking_news():
                 link = it.select_one('.sa_text_title')['href']
                 lede_el = it.select_one('.sa_text_lede')
                 lede = lede_el.text.strip() if lede_el else ''
+                if not _is_relevant_market_news(title, lede, sec_name):
+                    continue
                 press_el = it.select_one('.sa_text_press')
                 press = press_el.text.strip() if press_el else '언론사'
                 dt_el = it.select_one('.sa_text_datetime')
@@ -388,6 +422,8 @@ def fetch_google_rss_news():
                         parts = raw_title.rsplit(' - ', 1)
                         title = parts[0]
                         press = parts[1]
+                    if not _is_relevant_market_news(title, '', category_label):
+                        continue
                         
                     # 시간 변환 (RFC 2822 to KST — 서버 UTC 환경에서도 100% 정확한 시간차 계산)
                     now_dt = now_kst()
@@ -467,6 +503,8 @@ def get_all_news(force_refresh=False):
     unique_articles = []
     seen = set()
     for item in combined:
+        if not _is_relevant_market_news(item.get('title', ''), item.get('lede', ''), item.get('origin', '')):
+            continue
         norm = normalize_title(item['title'])
         if len(norm) < 6:
             continue
@@ -1765,6 +1803,11 @@ def search_news_archive(query='', limit=250):
     """
     db_path = get_news_db_path()
     results = []
+    if not _cache.get('news'):
+        try:
+            get_all_news(force_refresh=False)
+        except Exception:
+            pass
     try:
         with sqlite3.connect(db_path, timeout=5) as conn:
             cursor = conn.cursor()
@@ -1794,11 +1837,15 @@ def search_news_archive(query='', limit=250):
                     LIMIT ?
                 ''', (limit,))
 
+            seen_ids = set()
             for row in cursor.fetchall():
+                if not _is_relevant_market_news(row[1], '', ''):
+                    continue
                 try:
                     tags = json.loads(row[8]) if row[8] else []
                 except Exception:
                     tags = []
+                seen_ids.add(row[0])
                 results.append({
                     'id': row[0],
                     'title': row[1],
@@ -1810,6 +1857,18 @@ def search_news_archive(query='', limit=250):
                     'category': row[7],
                     'tags': tags
                 })
+            # 인메모리 최신 캐시와 병합하여 DB 적재 직전 기사도 누락 없이 검색
+            q_tokens = [t.lower() for t in (query or '').strip().split() if t]
+            for it in (_cache.get('news') or []):
+                it_id = it.get('id')
+                if not it_id or it_id in seen_ids:
+                    continue
+                hay = f"{it.get('title', '')} {' '.join(it.get('tags') or [])} {it.get('source', '')}".lower()
+                if not q_tokens or all(tok in hay for tok in q_tokens):
+                    seen_ids.add(it_id)
+                    results.append(it)
+            results.sort(key=lambda x: float(x.get('timestamp') or 0), reverse=True)
+            results = results[:limit]
     except Exception as e:
         print(f"[NewsDB Error] search failed: {e}")
     return results
@@ -2035,6 +2094,15 @@ def _parse_morning_blog_issues(log_no, post_title, name_to_code):
                 summary_txt = summary_txt[:217] + '...'
 
             if news_title:
+                promo_re = re.compile(r'(텔레그램|공개\s*채널|입장하기|무료\s*시황|t\.me/|공감과\s*댓글|서로이웃|구독\s*알림)')
+                if promo_re.search(news_title) or promo_re.search(summary_txt) or 't.me/' in origin_link:
+                    text_buf = []
+                    i = j
+                    continue
+                if len(news_title) < 6 or (not summary_txt and not any(g.get('stocks') for g in active_groups)):
+                    text_buf = []
+                    i = j
+                    continue
                 tags = []
                 for g in active_groups:
                     for part in g['group_name'].split('/'):
@@ -2140,6 +2208,13 @@ def get_sihwangkase_issues(force_refresh=False):
 
     cached = _load_json_safe(cache_file)
     if cached:
+        promo_re = re.compile(r'(텔레그램|공개\s*채널|입장하기|무료\s*시황|t\.me/|공감과\s*댓글|서로이웃)')
+        cached['issues'] = [
+            iss for iss in (cached.get('issues') or [])
+            if not promo_re.search(iss.get('title', '') + ' ' + iss.get('summary', '') + ' ' + iss.get('origin_link', ''))
+            and (iss.get('summary') or iss.get('stock_groups'))
+        ]
+        cached['count'] = len(cached['issues'])
         cached['status'] = 'ok'
         cached['from_cache'] = True
         return cached
@@ -2692,6 +2767,36 @@ def get_macro_data(force_refresh=False):
                 raw_ratio *= 1000.0 if abs(raw_ratio * 1000.0 - prev_ca) < abs(raw_ratio * 2204.62 - prev_ca) else 2204.6226
             cu_au_item['points'] = _upsert_macro_point(ca_pts, cu_dt, round(raw_ratio, 3))
 
+    # 상단 지수 바와 동일 소스(fast_info)로 환율/반도체/WTI 최신 종가 동기화 & 기준일/지연 여부 태깅
+    try:
+        idx_map = {x.get('short'): x for x in (get_market_indices() or []) if x.get('price') and x.get('price') != '-'}
+        sync_pairs = [('sox', 'SOX'), ('usdkrw', 'USD/KRW'), ('wti', 'WTI Oil')]
+        today_ymd = now_kst().strftime('%Y-%m-%d')
+        for m_key, s_lbl in sync_pairs:
+            idx_row = idx_map.get(s_lbl)
+            it_m = next((x for x in items if x.get('key') == m_key), None)
+            if idx_row and it_m is not None:
+                raw_px = _clean_num(re.sub(r'[^\d.\-]', '', str(idx_row.get('price', ''))))
+                if raw_px > 0:
+                    it_m['points'] = _upsert_macro_point(it_m.get('points') or [], today_ymd, round(raw_px, 2))
+    except Exception:
+        pass
+
+    today_dt = now_kst().date()
+    for it in items:
+        pts = it.get('points') or []
+        last_dt_str = str(pts[-1][0]) if pts else ''
+        it['last_date'] = last_dt_str
+        is_stale = False
+        if last_dt_str:
+            try:
+                d_parsed = datetime.strptime(last_dt_str[:10], '%Y-%m-%d').date()
+                max_age = 45 if it.get('key') == 'semi_export' else 5
+                is_stale = (today_dt - d_parsed).days > max_age
+            except Exception:
+                is_stale = False
+        it['is_stale'] = is_stale
+
     base_data['status'] = 'ok'
     base_data['updated_at'] = now_kst().strftime('%Y-%m-%d %H:%M:%S')
     base_data.pop('from_cache', None)
@@ -2892,12 +2997,20 @@ def get_indicators_data(force_refresh=False):
     prog_kospi = _parse_naver_prog_dict(res['kospi_integ'])
     prog_kosdaq = _parse_naver_prog_dict(res['kosdaq_integ'])
 
+    prev_date_str = str(prev_cached.get('date') or '')
+    prev_is_fresh = False
+    if prev_date_str:
+        try:
+            prev_is_fresh = (now_dt.date() - datetime.strptime(prev_date_str[:10], '%Y-%m-%d').date()).days <= 4
+        except Exception:
+            prev_is_fresh = False
+
     open_ts = int(datetime.strptime(f"{today_str} 08:45:00", "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST_TZ).timestamp())
     in_session_or_after = now_dt.weekday() < 5 and int(now_ts) >= open_ts
     has_today_oi = bool(daum_oi.get('has_today'))
-    pre_open_hold = (not in_session_or_after) and (not has_today_oi) and bool(prev_cached.get('oi_points'))
+    pre_open_hold = (not in_session_or_after) and (not has_today_oi) and prev_is_fresh and bool(prev_cached.get('oi_points'))
 
-    same_day = prev_cached.get('date') == today_str
+    same_day = prev_date_str == today_str
 
     # 일중 비차익 시리즈 누적 (장전에는 직전 영업일 유지, 08:45 이후 당일 누적)
     if pre_open_hold:
@@ -2940,9 +3053,17 @@ def get_indicators_data(force_refresh=False):
                 if len(oi_pts) > 400:
                     oi_pts = oi_pts[-400:]
 
+    if pre_open_hold and prev_series:
+        last_pt = prev_series[-1]
+        prog_kospi = {
+            'arb': int(round(float(last_pt.get('arb', prog_kospi['arb'])))),
+            'nonarb': int(round(float(last_pt.get('nonarb', prog_kospi['nonarb'])))),
+            'total': int(round(float(last_pt.get('total', prog_kospi['total'])))),
+        }
+
     data = {
         'status': 'ok',
-        'date': prev_cached.get('date', today_str) if pre_open_hold else today_str,
+        'date': prev_date_str if pre_open_hold else today_str,
         'updated_at': now_dt.strftime('%H:%M:%S'),
         'futures': {
             'price': f_price,
@@ -3050,10 +3171,12 @@ def get_calendar_data(month=None, force_refresh=False):
     cache_file = _data_path(f'sihwang_calendar_{month}.json')
     default_cache_file = _data_path('sihwang_calendar.json')
 
+    today_ymd = now_kst().strftime('%Y-%m-%d')
     data = _load_json_safe(cache_file)
     if data and data.get('events') is not None:
         data['status'] = 'ok'
         data['month'] = month
+        data['today'] = today_ymd
         _calendar_cache[month] = {'data': data, 'time': now_ts}
         return data
 
@@ -3068,6 +3191,7 @@ def get_calendar_data(month=None, force_refresh=False):
     out = {
         'status': 'ok',
         'month': month,
+        'today': today_ymd,
         'events': events,
         'kinds': kinds,
         'auto_generated': True
