@@ -156,6 +156,20 @@ def serve_sitemap():
     items = ''.join(f"<url><loc>{base}{u}</loc><changefreq>hourly</changefreq></url>" for u in urls)
     return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
 
+@app.route('/manifest.json')
+def serve_manifest():
+    return json_response({
+        'name': '모닝 증시 큐레이터 · by 천마뇌검',
+        'short_name': '모닝큐레이터',
+        'start_url': '/#morning',
+        'display': 'standalone',
+        'background_color': '#ffffff',
+        'theme_color': '#059669',
+        'icons': [
+            {'src': '/static/favicon.svg', 'sizes': 'any', 'type': 'image/svg+xml'}
+        ]
+    })
+
 @app.route('/static/<filename:path>')
 def serve_static(filename):
     return static_file(filename, root=os.path.join(BASE_DIR, 'static'))

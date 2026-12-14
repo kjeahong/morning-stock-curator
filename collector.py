@@ -1803,11 +1803,13 @@ def search_news_archive(query='', limit=250):
     """
     db_path = get_news_db_path()
     results = []
-    if not _cache.get('news'):
+    live_news = _cache.get('news') or []
+    if not live_news:
         try:
-            get_all_news(force_refresh=False)
+            live_news = get_all_news(force_refresh=False) or []
         except Exception:
-            pass
+            live_news = []
+    seen_ids = set()
     try:
         with sqlite3.connect(db_path, timeout=5) as conn:
             cursor = conn.cursor()
@@ -1837,7 +1839,6 @@ def search_news_archive(query='', limit=250):
                     LIMIT ?
                 ''', (limit,))
 
-            seen_ids = set()
             for row in cursor.fetchall():
                 if not _is_relevant_market_news(row[1], '', ''):
                     continue
@@ -1857,21 +1858,21 @@ def search_news_archive(query='', limit=250):
                     'category': row[7],
                     'tags': tags
                 })
-            # 인메모리 최신 캐시와 병합하여 DB 적재 직전 기사도 누락 없이 검색
-            q_tokens = [t.lower() for t in (query or '').strip().split() if t]
-            for it in (_cache.get('news') or []):
-                it_id = it.get('id')
-                if not it_id or it_id in seen_ids:
-                    continue
-                hay = f"{it.get('title', '')} {' '.join(it.get('tags') or [])} {it.get('source', '')}".lower()
-                if not q_tokens or all(tok in hay for tok in q_tokens):
-                    seen_ids.add(it_id)
-                    results.append(it)
-            results.sort(key=lambda x: float(x.get('timestamp') or 0), reverse=True)
-            results = results[:limit]
     except Exception as e:
         print(f"[NewsDB Error] search failed: {e}")
-    return results
+
+    # 인메모리 최신 캐시와 병합하여 SQLite 상태와 무관하게 누락 없이 검색
+    q_tokens = [t.lower() for t in (query or '').strip().split() if t]
+    for it in live_news:
+        it_id = it.get('id')
+        if not it_id or it_id in seen_ids:
+            continue
+        hay = f"{it.get('title', '')} {' '.join(it.get('tags') or [])} {it.get('source', '')}".lower()
+        if not q_tokens or all(tok in hay for tok in q_tokens):
+            seen_ids.add(it_id)
+            results.append(it)
+    results.sort(key=lambda x: float(x.get('timestamp') or 0), reverse=True)
+    return results[:limit]
 
 
 # ==============================================================================

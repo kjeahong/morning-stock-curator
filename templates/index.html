@@ -179,9 +179,10 @@
       display: inline-flex; align-items: center; gap: 6px;
     }
     @media (max-width: 640px) {
-      .header-inner { padding: 10px 12px 0; }
-      .main-nav { gap: 6px; }
-      .mnav-tab { padding: 9px 10px; font-size: 13px; }
+      .header-inner { padding: 10px 10px 0; }
+      .main-nav { gap: 4px; flex-wrap: nowrap; }
+      .main-nav-tabs { flex: 1 1 0%; min-width: 0; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
+      .mnav-tab { padding: 8px 8px; font-size: 12px; flex: 0 0 auto; }
       #btnSisterNavHeader { display: none !important; }
       .page-container { padding: 12px 12px 28px; }
     }
@@ -1388,8 +1389,8 @@
     </div>
   </div>
 
-  <!-- 토스트 알림 메시지 바 (43인치 대화면 가독성 & 위치 연동) -->
-  <div id="toast" style="top: 32px; left: 50%; transform: translateX(-50%);" class="fixed z-[9990] flex items-center space-x-3 bg-slate-900/95 dark:bg-stone-900/95 text-white border border-slate-700 px-5 py-3.5 rounded-2xl shadow-2xl opacity-0 pointer-events-none transition-all duration-300 max-w-lg">
+  <!-- 토스트 알림 메시지 바 -->
+  <div id="toast" style="bottom: 20px; right: 20px;" class="fixed z-[9990] flex items-center space-x-3 bg-slate-900/95 dark:bg-stone-900/95 text-white border border-slate-700 px-4 py-3 rounded-2xl shadow-2xl opacity-0 pointer-events-none transition-all duration-300 max-w-md w-[92vw] sm:w-auto">
     <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400 text-lg"></i>
     <div>
       <h4 id="toastTitle" class="font-extrabold text-sm sm:text-base leading-tight">알림</h4>
@@ -1725,13 +1726,14 @@
 
     function applyToastPosition(el) {
       if (!el) return;
-      if (toastPosition === 'top-center') {
+      const effPos = (window.innerWidth < 640) ? 'bottom-right' : toastPosition;
+      if (effPos === 'top-center') {
         el.style.top = '118px';
         el.style.bottom = 'auto';
         el.style.left = '50%';
         el.style.right = 'auto';
         el.style.transform = 'translateX(-50%)';
-      } else if (toastPosition === 'center') {
+      } else if (effPos === 'center') {
         el.style.top = '50%';
         el.style.bottom = 'auto';
         el.style.left = '50%';
@@ -1739,9 +1741,9 @@
         el.style.transform = 'translate(-50%, -50%)';
       } else { // bottom-right
         el.style.top = 'auto';
-        el.style.bottom = '20px';
-        el.style.left = 'auto';
-        el.style.right = '20px';
+        el.style.bottom = (window.innerWidth < 640) ? '12px' : '20px';
+        el.style.left = (window.innerWidth < 640) ? '12px' : 'auto';
+        el.style.right = (window.innerWidth < 640) ? '12px' : '20px';
         el.style.transform = 'none';
       }
     }
@@ -4456,11 +4458,15 @@
       const grid = document.getElementById('globalCardsGrid');
       if (!grid || !cards || cards.length === 0) return;
 
+      const todayMmDd = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit' }).format(new Date());
       grid.innerHTML = cards.map(c => {
         const isUp = c.is_up;
         const dirCls = isUp ? 'up' : 'down';
         const pillCls = isUp ? 'pill-up' : 'pill-down';
         const logoHtml = stockLogoHtml(c.logo_sym || c.ticker, c.name, c.market === 'FUT' ? 'FUT' : 'US', false);
+        const dtM = String(c.time_info || '').match(/(\d{2}\/\d{2})/);
+        const datePrefix = (dtM && dtM[1] !== todayMmDd && !String(c.badge || '').includes(dtM[1])) ? `${dtM[1]} ` : '';
+        const badgeText = `${datePrefix}${c.badge || ''}`;
 
         return `
           <div class="mil-card !p-4 space-y-2.5 transition hover:-translate-y-0.5">
@@ -4472,7 +4478,7 @@
                   <div class="text-[11px] mono" style="color:var(--text-muted);">${escapeHtml(c.ticker || '')}</div>
                 </div>
               </div>
-              <span class="pill ${pillCls} mono shrink-0">${escapeHtml(c.badge)}</span>
+              <span class="pill ${pillCls} mono shrink-0">${escapeHtml(badgeText)}</span>
             </div>
 
             <div>
