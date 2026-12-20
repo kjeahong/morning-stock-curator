@@ -261,11 +261,17 @@ def api_news():
     force = request.query.get('refresh', '0') == '1'
     query = request.query.getunicode('q', '').strip()
     try:
+        limit = int(request.query.get('limit', '0') or 0)
+    except (ValueError, TypeError):
+        limit = 0
+    try:
         if query:
             # 키워드가 전달되면 장중 영구 아카이브 DB에서 고속 검색
             news = collector.search_news_archive(query=query, limit=300)
         else:
             news = collector.get_all_news(force_refresh=force)
+        if limit > 0:
+            news = news[:limit]
         return json_response({'status': 'ok', 'count': len(news), 'news': news, 'data': news})
     except Exception as e:
         return json_response({'status': 'error', 'message': str(e), 'news': [], 'data': []})
