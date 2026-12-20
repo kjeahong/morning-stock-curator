@@ -28,6 +28,7 @@ elif hasattr(sys.stderr, 'reconfigure'):
     except Exception:
         pass
 
+import gzip
 import hashlib
 import json
 import socket
@@ -51,7 +52,7 @@ else:
 
 ENV_ADMIN_PIN = (os.environ.get('MSC_ADMIN_PIN') or os.environ.get('MIL_ADMIN_PIN') or '').strip()
 ADMIN_PIN = ENV_ADMIN_PIN or '1234'
-MIL_VERIFY_URL = (os.environ.get('MIL_VERIFY_URL') or 'https://market-insight-lab.onrender.com/api/admin/verify').strip()
+MIL_VERIFY_URL = (os.environ.get('MIL_VERIFY_URL') or 'https://market-insight-lab-trli.onrender.com/api/admin/verify').strip()
 IS_PRODUCTION = bool(os.environ.get('RENDER') or os.environ.get('APP_ENV', '').lower() == 'production')
 _verified_pin_cache = {'hash': '', 'expires': 0.0}
 _admin_fail_tracker = {}  # ip -> {'count': int, 'locked_until': float}
@@ -71,6 +72,28 @@ def add_security_headers():
         "img-src 'self' data: blob: https:; "
         "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com https://cdnjs.cloudflare.com;"
     )
+    if request.path.startswith('/static/'):
+        response.set_header('Cache-Control', 'public, max-age=604800')
+    try:
+        ae = (request.headers.get('Accept-Encoding') or '').lower()
+        ct = (response.content_type or '').lower()
+        if 'gzip' in ae and any(k in ct for k in ('text/', 'application/json', 'application/javascript')) and not response.get_header('Content-Encoding'):
+            body = response.body
+            if isinstance(body, str):
+                raw = body.encode('utf-8')
+            elif isinstance(body, (bytes, bytearray)):
+                raw = bytes(body)
+            else:
+                raw = None
+            if raw and len(raw) >= 1024:
+                compressed = gzip.compress(raw, compresslevel=5)
+                if len(compressed) < len(raw):
+                    response.body = compressed
+                    response.set_header('Content-Encoding', 'gzip')
+                    response.set_header('Content-Length', str(len(compressed)))
+                    response.add_header('Vary', 'Accept-Encoding')
+    except Exception:
+        pass
 
 
 def verify_admin_pin(pin: str) -> bool:
