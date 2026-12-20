@@ -668,13 +668,13 @@
           <div>
             <div class="flex items-center gap-2 mb-1">
               <span class="text-base font-black" id="nfTitleLabel">KOSPI 200 야간선물</span>
-              <span id="nfStatusBadge" class="pill pill-emerald">확인중</span>
+              <span id="nfStatusBadge" class="pill pill-emerald">불러오는 중</span>
             </div>
             <div class="flex flex-wrap items-baseline gap-3">
-              <div id="nfPrice" class="text-4xl sm:text-5xl font-black mono tracking-tight up">-</div>
-              <div id="nfChange" class="text-base sm:text-lg font-extrabold mono up">-</div>
+              <div id="nfPrice" class="text-4xl sm:text-5xl font-black mono tracking-tight up">불러오는 중...</div>
+              <div id="nfChange" class="text-base sm:text-lg font-extrabold mono up"></div>
             </div>
-            <div id="nfTimestamp" class="text-xs mono mt-1" style="color:var(--text-muted);">-</div>
+            <div id="nfTimestamp" class="text-xs mono mt-1" style="color:var(--text-muted);">데이터 동기화 중...</div>
           </div>
 
           <!-- 봉 주기 선택 -->
@@ -2378,7 +2378,7 @@
             periodLbl = '전년비';
           } else if (last30.length > 1) {
             const spanDays = Math.round((new Date(L[0]) - new Date(last30[0][0])) / 86400000);
-            if (spanDays > 45) periodLbl = `${macroMd(last30[0][0])}~`;
+            if (spanDays > 45) periodLbl = `최근 30회(${macroMd(last30[0][0])}~)`;
           }
           const svgHtml = monthly ? renderBarSvg(last30, 240, 56) : renderLineSvg(last30, 240, 56);
 
@@ -2499,10 +2499,10 @@
         const chg = macroPct(L[1], pts[0][1]);
         statsEl.innerHTML = `
           <span>최신값: <b class="text-stone-900 dark:text-stone-100 font-mono">${macroFmt(L[1])}</b> (${L[0]})</span>
-          <span>1년 기간등락: <b class="${macroCls(chg)} font-mono">${macroSgn(chg)}</b></span>
+          <span>전체(${pts.length ? macroMd(pts[0][0]) : ''}~) 등락: <b class="${macroCls(chg)} font-mono">${macroSgn(chg)}</b></span>
           <span>최고: <b class="font-mono text-red-600">${macroFmt(hi)}</b></span>
           <span>최저: <b class="font-mono text-blue-600">${macroFmt(lo)}</b></span>
-          <span>전체 데이터: <b class="font-mono">${pts.length}거래일</b></span>
+          <span>기록 수: <b class="font-mono">${pts.length}건</b></span>
         `;
       }
 

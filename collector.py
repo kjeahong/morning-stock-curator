@@ -2425,8 +2425,12 @@ def get_sihwangkase_watchlist(force_refresh=False):
     top_rate_stocks = sorted([x for x in stock_list if x['eok'] >= 15] or stock_list, key=lambda x: (x['rate'], x['eok']), reverse=True)[:12]
 
     now_dt_wl = now_kst()
-    is_krx_open = (now_dt_wl.weekday() < 5) and (840 <= now_dt_wl.hour * 100 + now_dt_wl.minute <= 1540)
+    hm_wl = now_dt_wl.hour * 100 + now_dt_wl.minute
+    is_krx_open = (now_dt_wl.weekday() < 5) and (840 <= hm_wl <= 1540)
     ref_dt = now_dt_wl
+    # 장 시작 전(평일 08:40 이전)에는 오늘이 아닌 직전 영업일 마감 기준일로 표시
+    if now_dt_wl.weekday() < 5 and hm_wl < 840:
+        ref_dt -= timedelta(days=1)
     while ref_dt.weekday() >= 5:
         ref_dt -= timedelta(days=1)
 
