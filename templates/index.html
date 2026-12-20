@@ -5018,8 +5018,9 @@
         Notification.requestPermission();
       }
 
-      // 주기적 자동 갱신 (뉴스, 전광판, 야간선물, 선물매크로 20초 주기 실시간 자동 갱신)
+      // 주기적 자동 갱신 (탭이 보일 때만 60초 주기 갱신 — Render 대역폭 절약)
       setInterval(() => {
+        if (document.hidden) return;
         if (appMode === 'morning') {
           loadData(false);
         } else if (appMode === 'sihwang') {
@@ -5031,7 +5032,7 @@
         } else if (appMode === 'aftermarket') {
           loadAftermarketData(false);
         }
-      }, 20000);
+      }, 60000);
 
       // 백그라운드 사전 로딩 (사용자가 탭 클릭 시 0.001초 즉시 표출)
       setTimeout(() => {
@@ -5039,12 +5040,13 @@
         loadCalendarData(currentCalMonth, false);
       }, 1500);
 
-      // 백그라운드 뉴스 업데이트 (차트나 특징주 화면에서도 새 뉴스 자동 누적)
+      // 백그라운드 뉴스 업데이트 (탭이 보일 때만 3분 주기)
       setInterval(() => {
+        if (document.hidden) return;
         if (appMode !== 'morning') {
           loadData(false);
         }
-      }, 60000);
+      }, 180000);
     });
   </script>
   <!-- ================= [대형 매크로 1년 인터랙티브 차트 모달] ================= -->
