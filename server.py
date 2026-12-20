@@ -30,7 +30,9 @@ elif hasattr(sys.stderr, 'reconfigure'):
 
 import gzip
 import hashlib
+import hmac
 import json
+import secrets
 import socket
 import urllib.error
 import urllib.request
@@ -54,8 +56,45 @@ ENV_ADMIN_PIN = (os.environ.get('MSC_ADMIN_PIN') or os.environ.get('MIL_ADMIN_PI
 ADMIN_PIN = ENV_ADMIN_PIN or '1234'
 MIL_VERIFY_URL = (os.environ.get('MIL_VERIFY_URL') or 'https://market-insight-lab-trli.onrender.com/api/admin/verify').strip()
 IS_PRODUCTION = bool(os.environ.get('RENDER') or os.environ.get('APP_ENV', '').lower() == 'production')
+_SESSION_SECRET = (os.environ.get('MSC_SESSION_SECRET') or ENV_ADMIN_PIN or secrets.token_hex(32)).encode('utf-8')
 _verified_pin_cache = {'hash': '', 'expires': 0.0}
 _admin_fail_tracker = {}  # ip -> {'count': int, 'locked_until': float}
+_refresh_ip_tracker = {}  # ip -> float (last refresh timestamp)
+
+
+def _client_ip() -> str:
+    return (request.environ.get('HTTP_X_FORWARDED_FOR') or request.environ.get('REMOTE_ADDR') or 'local').split(',')[0].strip()
+
+
+def _make_admin_token() -> str:
+    exp = str(int(time.time()) + 86400 * 7)
+    sig = hmac.new(_SESSION_SECRET, exp.encode('utf-8'), hashlib.sha256).hexdigest()
+    return f"{exp}.{sig}"
+
+
+def _verify_admin_token(token: str) -> bool:
+    if not token or '.' not in token:
+        return False
+    try:
+        exp_s, sig = token.split('.', 1)
+        if int(exp_s) < int(time.time()):
+            return False
+        expected = hmac.new(_SESSION_SECRET, exp_s.encode('utf-8'), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig, expected)
+    except Exception:
+        return False
+
+
+def _is_admin_request() -> bool:
+    if not IS_PRODUCTION:
+        return True
+    tok = request.get_cookie('msc_admin_sess') or ''
+    if _verify_admin_token(tok):
+        return True
+    pin_hdr = (request.headers.get('X-Admin-Pin') or '').strip()
+    if pin_hdr and verify_admin_pin(pin_hdr):
+        return True
+    return False
 
 
 @app.hook('after_request')
@@ -161,20 +200,32 @@ def index():
 def serve_favicon():
     return static_file('favicon.svg', root=os.path.join(BASE_DIR, 'static'), mimetype='image/svg+xml')
 
+@app.route('/apple-touch-icon.png')
+@app.route('/apple-touch-icon-precomposed.png')
+def serve_apple_touch_icon():
+    return static_file('favicon.svg', root=os.path.join(BASE_DIR, 'static'), mimetype='image/svg+xml')
+
+def _public_base_url():
+    host = (request.headers.get('X-Forwarded-Host') or request.headers.get('Host') or '').strip()
+    if host and 'onrender.com' in host:
+        return f"https://{host}"
+    return 'https://morning-stock-curator-ku7f.onrender.com'
+
 @app.route('/robots.txt')
 def serve_robots():
     response.content_type = 'text/plain; charset=utf-8'
+    base = _public_base_url()
     return (
         "User-agent: *\n"
         "Allow: /\n"
         "Disallow: /api/\n"
-        "Sitemap: https://morning-stock-curator.onrender.com/sitemap.xml\n"
+        f"Sitemap: {base}/sitemap.xml\n"
     )
 
 @app.route('/sitemap.xml')
 def serve_sitemap():
     response.content_type = 'application/xml; charset=utf-8'
-    base = 'https://morning-stock-curator.onrender.com'
+    base = _public_base_url()
     urls = ['/', '/#morning', '/#sihwang', '/#charts', '/#futures', '/#calendar']
     items = ''.join(f"<url><loc>{base}{u}</loc><changefreq>hourly</changefreq></url>" for u in urls)
     return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
@@ -182,7 +233,7 @@ def serve_sitemap():
 @app.route('/manifest.json')
 def serve_manifest():
     return json_response({
-        'name': '모닝 증시 큐레이터 · by 천마뇌검',
+        'name': '모닝 증시 큐레이터',
         'short_name': '모닝큐레이터',
         'start_url': '/#morning',
         'display': 'standalone',
@@ -208,7 +259,7 @@ def api_indices():
 @app.route('/api/news')
 def api_news():
     force = request.query.get('refresh', '0') == '1'
-    query = request.query.get('q', '').strip()
+    query = request.query.getunicode('q', '').strip()
     try:
         if query:
             # 키워드가 전달되면 장중 영구 아카이브 DB에서 고속 검색
@@ -221,7 +272,7 @@ def api_news():
 
 @app.route('/api/news/archive')
 def api_news_archive():
-    query = request.query.get('q', '').strip()
+    query = request.query.getunicode('q', '').strip()
     limit = int(request.query.get('limit', 250))
     try:
         news = collector.search_news_archive(query=query, limit=limit)
@@ -233,8 +284,6 @@ def api_news_archive():
 def api_sihwang_issues():
     force = request.query.get('refresh', '0') == '1'
     try:
-        import importlib
-        importlib.reload(collector)
         data = collector.get_sihwangkase_issues(force_refresh=force)
         return json_response(data)
     except Exception as e:
@@ -363,8 +412,6 @@ def mini_window():
 @app.route('/api/charts')
 def api_charts():
     try:
-        import importlib
-        importlib.reload(collector)
         force = request.query.get('refresh', '0') == '1'
         data = collector.get_charts_data(force_refresh=force)
         return json_response(data)
@@ -373,9 +420,10 @@ def api_charts():
 
 @app.route('/api/closing')
 def api_closing():
+    if not _is_admin_request():
+        response.status = 403
+        return json_response({'status': 'error', 'message': '관리자 인증이 필요합니다.'})
     try:
-        import importlib
-        importlib.reload(collector)
         data = collector.get_closing_market_data()
         return json_response(data)
     except Exception as e:
@@ -383,6 +431,9 @@ def api_closing():
 
 @app.route('/api/aftermarket')
 def api_aftermarket():
+    if not _is_admin_request():
+        response.status = 403
+        return json_response({'status': 'error', 'message': '관리자 인증이 필요합니다.'})
     force = request.query.get('refresh', '0') == '1'
     try:
         data = collector.get_aftermarket_data(force_refresh=force)
@@ -393,6 +444,15 @@ def api_aftermarket():
 @app.route('/api/refresh', method=['GET', 'POST'])
 def api_refresh():
     try:
+        ip = _client_ip()
+        now_ts = time.time()
+        if IS_PRODUCTION and not _is_admin_request():
+            last_ts = _refresh_ip_tracker.get(ip, 0.0)
+            if now_ts - last_ts < 45:
+                wait_s = int(45 - (now_ts - last_ts))
+                response.status = 429
+                return json_response({'status': 'error', 'message': f'잠시 후({wait_s}초 뒤) 다시 새로고침해 주세요.'})
+        _refresh_ip_tracker[ip] = now_ts
         collector._cache['news'] = []
         collector._cache['indices'] = {}
         collector._cache['last_news_time'] = 0
@@ -401,13 +461,11 @@ def api_refresh():
         collector._aftermarket_cache['last_time'] = 0
         news = collector.get_all_news(force_refresh=True)
         indices = collector.get_market_indices()
-        aftermarket = collector.get_aftermarket_data(force_refresh=True)
         return json_response({
-            'status': 'ok', 
-            'news_count': len(news), 
+            'status': 'ok',
+            'news_count': len(news),
             'news': news,
             'indices': indices,
-            'aftermarket': aftermarket
         })
     except Exception as e:
         return json_response({'status': 'error', 'message': str(e)})
@@ -415,7 +473,7 @@ def api_refresh():
 @app.route('/api/admin/verify', method=['POST'])
 def api_admin_verify():
     try:
-        client_ip = (request.environ.get('HTTP_X_FORWARDED_FOR') or request.environ.get('REMOTE_ADDR') or 'local').split(',')[0].strip()
+        client_ip = _client_ip()
         now_ts = time.time()
         rec = _admin_fail_tracker.get(client_ip)
         if rec and rec.get('locked_until', 0) > now_ts:
@@ -427,6 +485,15 @@ def api_admin_verify():
         pin = str(payload.get('pin') or '').strip()
         if verify_admin_pin(pin):
             _admin_fail_tracker.pop(client_ip, None)
+            response.set_cookie(
+                'msc_admin_sess',
+                _make_admin_token(),
+                path='/',
+                httponly=True,
+                samesite='Lax',
+                secure=IS_PRODUCTION,
+                max_age=86400 * 7
+            )
             return json_response({'status': 'ok', 'valid': True})
 
         fails = (rec['count'] + 1) if rec else 1

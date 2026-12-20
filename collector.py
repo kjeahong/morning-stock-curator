@@ -253,7 +253,23 @@ _NEWS_MARKET_WHITE_RE = re.compile(
 )
 
 
-def _is_relevant_market_news(title, lede='', sec_name=''):
+def _clean_news_source(press):
+    s = str(press or '').strip()
+    if s.startswith('http://') or s.startswith('https://'):
+        try:
+            host = urllib.parse.urlparse(s).netloc.lower()
+            if host.startswith('www.'):
+                host = host[4:]
+            return host or '외신'
+        except Exception:
+            return '외신'
+    return s or '속보'
+
+
+def _is_relevant_market_news(title, lede='', sec_name='', source=''):
+    src_l = str(source or '').lower()
+    if 'vietnam.vn' in src_l:
+        return False
     text = f"{title or ''} {lede or ''}".strip()
     if not text or len(title or '') < 5:
         return False
@@ -370,7 +386,7 @@ def fetch_naver_breaking_news():
                 if not _is_relevant_market_news(title, lede, sec_name):
                     continue
                 press_el = it.select_one('.sa_text_press')
-                press = press_el.text.strip() if press_el else '언론사'
+                press = _clean_news_source(press_el.text.strip() if press_el else '언론사')
                 dt_el = it.select_one('.sa_text_datetime')
                 dt_raw = dt_el.text.strip() if dt_el else ''
                 
@@ -422,7 +438,8 @@ def fetch_google_rss_news():
                         parts = raw_title.rsplit(' - ', 1)
                         title = parts[0]
                         press = parts[1]
-                    if not _is_relevant_market_news(title, '', category_label):
+                    press = _clean_news_source(press)
+                    if not _is_relevant_market_news(title, '', category_label, press):
                         continue
                         
                     # 시간 변환 (RFC 2822 to KST — 서버 UTC 환경에서도 100% 정확한 시간차 계산)
@@ -503,7 +520,8 @@ def get_all_news(force_refresh=False):
     unique_articles = []
     seen = set()
     for item in combined:
-        if not _is_relevant_market_news(item.get('title', ''), item.get('lede', ''), item.get('origin', '')):
+        item['source'] = _clean_news_source(item.get('source', ''))
+        if not _is_relevant_market_news(item.get('title', ''), item.get('lede', ''), item.get('origin', ''), item['source']):
             continue
         norm = normalize_title(item['title'])
         if len(norm) < 6:
@@ -1010,7 +1028,7 @@ _charts_cache = {
 def get_charts_data(force_refresh=False):
     """야간선물 및 글로벌 매크로·빅테크 8종 실시간 차트 데이터 수집 모듈 (100% 실존 티커 & KST 기준)"""
     now_ts = time.time()
-    if not force_refresh and _charts_cache['data'] and (now_ts - _charts_cache['last_time'] < 20):
+    if not force_refresh and _charts_cache['data'] and (now_ts - _charts_cache['last_time'] < 180):
         return _charts_cache['data']
 
     now_dt = now_kst()
@@ -2175,7 +2193,10 @@ def get_sihwangkase_issues(force_refresh=False):
             seen_in_issue = set()
             for grp in iss.get('stock_groups', []):
                 for chip in grp.get('stocks', []):
-                    nm = chip.get('name')
+                    raw_nm = str(chip.get('name') or '').strip()
+                    nm = re.sub(r'\s+등$', '', raw_nm).strip()
+                    if nm and nm != raw_nm:
+                        chip['name'] = nm
                     if nm and nm not in seen_in_issue:
                         seen_in_issue.add(nm)
                         counts[nm] = counts.get(nm, 0) + 1
@@ -2195,10 +2216,17 @@ def get_sihwangkase_issues(force_refresh=False):
                     if chip.get('name') in hot_names:
                         chip['is_hot'] = True
 
+        issue_date = ''
+        if issues:
+            m_id = re.search(r'(\d{1,2}/\d{1,2})', str(issues[0].get('when') or ''))
+            if m_id:
+                issue_date = m_id.group(1)
+
         result = {
             'status': 'ok',
             'hot_mentions': hot_mentions,
             'issues': issues,
+            'issue_date': issue_date,
             'count': len(issues),
             'updated_at': now_kst().strftime('%H:%M:%S')
         }
@@ -2351,6 +2379,12 @@ def get_sihwangkase_watchlist(force_refresh=False):
                 r['rate'] = q['rate']
                 r['eok'] = q['eok']
                 unique_updated.add(cd)
+            if r.get('price') is None:
+                r['price'] = 0
+            if r.get('rate') is None:
+                r['rate'] = 0.0
+            if r.get('eok') is None:
+                r['eok'] = 0
             tot_eok += int(r.get('eok') or 0)
             rate_sum += float(r.get('rate') or 0.0)
             t_list = themes_of.get(cd, [])
@@ -2382,6 +2416,12 @@ def get_sihwangkase_watchlist(force_refresh=False):
     top_eok_stocks = sorted(stock_list, key=lambda x: (x['eok'], x['rate']), reverse=True)[:12]
     top_rate_stocks = sorted([x for x in stock_list if x['eok'] >= 15] or stock_list, key=lambda x: (x['rate'], x['eok']), reverse=True)[:12]
 
+    now_dt_wl = now_kst()
+    is_krx_open = (now_dt_wl.weekday() < 5) and (840 <= now_dt_wl.hour * 100 + now_dt_wl.minute <= 1540)
+    ref_dt = now_dt_wl
+    while ref_dt.weekday() >= 5:
+        ref_dt -= timedelta(days=1)
+
     result = {
         'status': 'ok',
         'groups': groups,
@@ -2396,8 +2436,10 @@ def get_sihwangkase_watchlist(force_refresh=False):
             'overlap_3': overlap3,
             'overlap_4_plus': overlap4
         },
-        'market': 'KRX 실시간 (네이버)',
-        'updated_at': now_kst().strftime('%H:%M:%S')
+        'market': 'KRX 실시간 (네이버)' if is_krx_open else f"KRX 마감 ({ref_dt.strftime('%m/%d')} 기준)",
+        'is_market_open': is_krx_open,
+        'ref_date': ref_dt.strftime('%Y-%m-%d'),
+        'updated_at': now_dt_wl.strftime('%H:%M:%S')
     }
     if not live_map:
         result['from_cache'] = True
@@ -2450,6 +2492,9 @@ def get_stock_detail(code):
         info_map = {it.get('code'): it.get('value') for it in integ.get('totalInfos', []) if it.get('code')}
         market_cap_eok = round(_parse_kr_eok(info_map.get('marketValue')), 1)
         trade_value_eok = round(_parse_kr_eok(info_map.get('accumulatedTradingValue')), 1)
+        rt_one = _try_call(_fetch_naver_realtime_items, [code], default={}).get(code)
+        if rt_one and rt_one.get('eok'):
+            trade_value_eok = float(rt_one['eok'])
         acc_vol = _clean_num(info_map.get('accumulatedTradingVolume'))
         value_cap_pct = round(trade_value_eok / market_cap_eok * 100, 2) if market_cap_eok > 0 else 0.0
 
@@ -2458,6 +2503,11 @@ def get_stock_detail(code):
         ref_price = _clean_num(dt0.get('closePrice')) or price
         foreign_net_mm = round(_clean_num(dt0.get('foreignerPureBuyQuant')) * ref_price / 1_000_000, 1) if deal_list else None
         inst_net_mm = round(_clean_num(dt0.get('organPureBuyQuant')) * ref_price / 1_000_000, 1) if deal_list else None
+        if market_cap_eok > 0 and (foreign_net_mm is not None or inst_net_mm is not None):
+            supply_eok = ((foreign_net_mm or 0.0) + (inst_net_mm or 0.0)) / 100.0
+            supply_cap_pct = round(supply_eok / market_cap_eok * 100.0, 2)
+        else:
+            supply_cap_pct = None
 
         today_ymd = now_kst().strftime('%Y%m%d')
         prev_deal = deal_list[1] if (deal_list and dt0.get('bizdate') == today_ymd and len(deal_list) > 1) else dt0
@@ -2467,6 +2517,8 @@ def get_stock_detail(code):
         profiles = load_jsr_profiles()
         prof = profiles.get(name, {})
         theme_name = prof.get('primary_theme', '')
+        if code in ('000660', '005930'):
+            theme_name = '반도체 / HBM'
         if not theme_name:
             wl_themes = (_load_json_safe(_data_path('sihwang_watchlist.json'), {}).get('themes_of') or {}).get(code, [])
             theme_name = ', '.join(wl_themes[:3]) if wl_themes else ''
@@ -2486,6 +2538,7 @@ def get_stock_detail(code):
             'market_cap_eok': int(round(market_cap_eok)),
             'trade_value_eok': int(round(trade_value_eok)),
             'value_cap_pct': value_cap_pct,
+            'supply_cap_pct': supply_cap_pct,
             'ratio_pct': ratio_pct,
             'foreign_net_mm': foreign_net_mm,
             'inst_net_mm': inst_net_mm,
@@ -2772,14 +2825,28 @@ def get_macro_data(force_refresh=False):
     try:
         idx_map = {x.get('short'): x for x in (get_market_indices() or []) if x.get('price') and x.get('price') != '-'}
         sync_pairs = [('sox', 'SOX'), ('usdkrw', 'USD/KRW'), ('wti', 'WTI Oil')]
-        today_ymd = now_kst().strftime('%Y-%m-%d')
+        now_m_dt = now_kst()
+        biz_dt = now_m_dt
+        while biz_dt.weekday() >= 5:
+            biz_dt -= timedelta(days=1)
+        biz_ymd = biz_dt.strftime('%Y-%m-%d')
+        today_ymd = now_m_dt.strftime('%Y-%m-%d')
         for m_key, s_lbl in sync_pairs:
             idx_row = idx_map.get(s_lbl)
             it_m = next((x for x in items if x.get('key') == m_key), None)
             if idx_row and it_m is not None:
                 raw_px = _clean_num(re.sub(r'[^\d.\-]', '', str(idx_row.get('price', ''))))
+                # 주말(토/일)에는 가짜 주말 포인트를 추가하지 않고, 직전 영업일 포인트만 유지/보정
+                pts_m = [p for p in (it_m.get('points') or []) if p and str(p[0]) != today_ymd or now_m_dt.weekday() < 5]
                 if raw_px > 0:
-                    it_m['points'] = _upsert_macro_point(it_m.get('points') or [], today_ymd, round(raw_px, 2))
+                    if pts_m and now_m_dt.weekday() >= 5:
+                        pts_m[-1][1] = round(raw_px, 2)
+                    else:
+                        pts_m = _upsert_macro_point(pts_m, biz_ymd, round(raw_px, 2))
+                it_m['points'] = pts_m
+                pct_num = _clean_num(re.sub(r'[^\d.\-]', '', str(idx_row.get('change_pct', ''))), default=None)
+                if pct_num is not None:
+                    it_m['live_chg_pct'] = round(pct_num, 2)
     except Exception:
         pass
 
@@ -2789,14 +2856,19 @@ def get_macro_data(force_refresh=False):
         last_dt_str = str(pts[-1][0]) if pts else ''
         it['last_date'] = last_dt_str
         is_stale = False
+        gap_days = 1
         if last_dt_str:
             try:
                 d_parsed = datetime.strptime(last_dt_str[:10], '%Y-%m-%d').date()
                 max_age = 45 if it.get('key') == 'semi_export' else 5
                 is_stale = (today_dt - d_parsed).days > max_age
+                if len(pts) >= 2:
+                    d_prev = datetime.strptime(str(pts[-2][0])[:10], '%Y-%m-%d').date()
+                    gap_days = max(1, (d_parsed - d_prev).days)
             except Exception:
                 is_stale = False
         it['is_stale'] = is_stale
+        it['d1_gap_days'] = gap_days
 
     base_data['status'] = 'ok'
     base_data['updated_at'] = now_kst().strftime('%Y-%m-%d %H:%M:%S')
@@ -3008,8 +3080,9 @@ def get_indicators_data(force_refresh=False):
 
     open_ts = int(datetime.strptime(f"{today_str} 08:45:00", "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST_TZ).timestamp())
     in_session_or_after = now_dt.weekday() < 5 and int(now_ts) >= open_ts
-    has_today_oi = bool(daum_oi.get('has_today'))
-    pre_open_hold = (not in_session_or_after) and (not has_today_oi) and prev_is_fresh and bool(prev_cached.get('oi_points'))
+    has_today_oi = bool(daum_oi.get('has_today')) and now_dt.weekday() < 5
+    has_prev_series = bool(prev_cached.get('oi_points')) or bool(((prev_cached.get('program') or {}).get('series')))
+    pre_open_hold = (not in_session_or_after) and (not has_today_oi) and prev_is_fresh and has_prev_series
 
     same_day = prev_date_str == today_str
 
@@ -3186,6 +3259,12 @@ def get_calendar_data(month=None, force_refresh=False):
     events = [ev for ev in (base.get('events') or []) if str(ev.get('date', '')).startswith(month)]
     if not any(ev.get('kind') == '옵션·선물만기' for ev in events):
         events.extend(_generate_krx_calendar_events(month))
+    if month == '2027-01' and len(events) <= 2:
+        events.extend([
+            {'id': '20270101_holiday', 'date': '2027-01-01', 'time': '', 'kind': '기타', 'title': '🇰🇷🇺🇸 신정 (한·미 증시 휴장)', 'memo': '새해 첫날 휴장', 'important': True, 'stocks': []},
+            {'id': '20270104_open', 'date': '2027-01-04', 'time': '10:00', 'kind': '기타', 'title': '🇰🇷 2027년 국내 증시 개장일', 'memo': '개장식 관계로 10:00 개장 예정', 'important': False, 'stocks': []},
+            {'id': '20270127_fomc', 'date': '2027-01-27', 'time': '04:00', 'kind': 'FOMC·금리', 'title': '🇺🇸 1월 FOMC 기준금리 결정 (예정)', 'memo': '연준 기준금리 결정', 'important': True, 'stocks': []},
+        ])
     events.sort(key=lambda e: (e.get('date', ''), e.get('time', '')))
 
     kinds = sorted({ev.get('kind', '기타') for ev in events})

@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>모닝 증시 큐레이터</title>
   <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://morning-stock-curator-ku7f.onrender.com/" />
   <meta property="og:title" content="모닝 증시 큐레이터" />
   <meta property="og:description" content="실시간 증시 속보 · 61섹터 테마 수급 전광판 · KOSPI200 야간/주간선물 · 반도체 매크로" />
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=2" />
   <link rel="shortcut icon" href="/static/favicon.svg?v=2" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <!-- Pretendard Variable & JetBrains Mono (마켓 인사이트 랩 1:1 패밀리 폰트) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -144,6 +146,7 @@
     .fx-pill {
       background: var(--bg-subtle); border: 1px solid var(--border);
       padding: 4px 10px; border-radius: 999px; font-size: 11.5px; color: var(--text-muted); white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 5px;
     }
     .fx-pill strong { color: var(--text-main); }
     .ctrl-pill {
@@ -579,9 +582,9 @@
         <section class="mil-card !p-4 lg:col-span-5 flex flex-col justify-between">
           <div class="flex items-center justify-between mb-2.5">
             <div class="flex items-center gap-2">
-              <span class="text-sm font-black">🔥 실시간 주도 테마 TOP 6</span>
+              <span id="topThemesTitle" class="text-sm font-black">🔥 주도 테마 TOP 6</span>
             </div>
-            <span class="text-[11px]" style="color:var(--text-muted);">클릭 시 해당 테마로 이동</span>
+            <span class="text-[11px]" style="color:var(--text-muted);" title="평균 등락률 × 거래대금 로그 가중치 순위">거래대금 가중 순위 · 클릭 이동</span>
           </div>
           <div id="topThemesLeaderboard" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <div class="col-span-full text-xs py-4 text-center" style="color:var(--text-muted);">테마 수급 분석 중...</div>
@@ -610,7 +613,7 @@
       <section class="mil-card !py-3 !px-4 flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2.5">
           <h2 class="text-sm font-black flex items-center gap-1.5">
-            <span>61섹터 실시간 수급 전광판</span>
+            <span id="boardTitleText">61섹터 수급 전광판</span>
             <span id="boardTimeBadge" class="pill pill-emerald mono">--:--:--</span>
           </h2>
           <div class="hidden xl:flex items-center gap-1.5 text-[11px] pl-2" style="border-left:1px solid var(--border); color:var(--text-muted);">
@@ -2327,7 +2330,9 @@
           const pts = it.points || [];
           const L = pts[pts.length - 1];
           const P = pts[pts.length - 2];
-          const d1 = (L && P) ? macroPct(L[1], P[1]) : null;
+          const d1 = (it.live_chg_pct !== undefined && it.live_chg_pct !== null)
+            ? Number(it.live_chg_pct)
+            : ((L && P && (!it.d1_gap_days || it.d1_gap_days <= 4)) ? macroPct(L[1], P[1]) : null);
           const monthly = it.key === "semi_export";
           const last30 = pts.slice(-30);
           const d30 = monthly ? d1 : (last30.length > 1 ? macroPct(L[1], last30[0][1]) : null);
@@ -2345,7 +2350,7 @@
               <div class="flex items-baseline justify-between my-1.5">
                 <span class="mono text-xl font-black">${L ? macroFmt(L[1]) : "-"}</span>
                 <div class="text-right">
-                  <span class="mono text-xs font-black ${macroCls(d1)}">${macroSgn(d1)}</span>
+                  <span class="mono text-xs font-black ${macroCls(d1)}">${d1 !== null ? macroSgn(d1) : '-'}</span>
                   <span class="text-[10.5px] block" style="color:var(--text-muted);">${monthly ? '전년비' : '30일'} <b class="${macroCls(d30)}">${macroSgn(d30)}</b></span>
                 </div>
               </div>
@@ -2386,7 +2391,9 @@
             const pts = it.points || [];
             const L = pts[pts.length - 1];
             const P = pts[pts.length - 2];
-            const d1 = (L && P) ? macroPct(L[1], P[1]) : null;
+            const d1 = (it.live_chg_pct !== undefined && it.live_chg_pct !== null)
+              ? Number(it.live_chg_pct)
+              : ((L && P && (!it.d1_gap_days || it.d1_gap_days <= 4)) ? macroPct(L[1], P[1]) : null);
             const monthly = it.key === "semi_export";
             const last30 = pts.slice(-30);
             const svgHtml = monthly ? renderBarSvg(last30, 240, 50) : renderLineSvg(last30, 240, 50);
@@ -2402,7 +2409,7 @@
                 </div>
                 <div class="flex items-baseline justify-between my-1">
                   <span class="mono text-base font-black">${L ? macroFmt(L[1]) : "-"}</span>
-                  <span class="mono text-xs font-bold ${macroCls(d1)}">${macroSgn(d1)}</span>
+                  <span class="mono text-xs font-bold ${macroCls(d1)}">${d1 !== null ? macroSgn(d1) : '기간갱신'}</span>
                 </div>
                 <div class="h-10 w-full my-0.5">${svgHtml}</div>
                 <div class="flex items-center justify-between text-[10px] pt-1" style="border-top:1px solid var(--border); color:var(--text-muted);">
@@ -2680,9 +2687,11 @@
       const renderEventCard = (ev, isPast = false) => {
         const isImp = ev.important;
         const t = ev.title || '';
-        const isUs = /FOMC|미국|미 |CPI|PCE|GDP|고용|마이크론|엔비디아|애플|테슬라|실업/.test(t);
+        const isUs = /FOMC|미국|미 |CPI|PCE|GDP|고용|마이크론|엔비디아|애플|테슬라|실업|산타랠리/.test(t) || t.includes('🇺🇸');
         const mktTag = isUs ? '<span class="text-[10px] mr-1" title="미국 일정">🇺🇸</span>' : '<span class="text-[10px] mr-1" title="국내 일정">🇰🇷</span>';
-        const fomcBadge = /FOMC/i.test(t) ? '<span class="px-1 py-0.2 rounded text-[9.5px] font-extrabold bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 ml-1">금리결정</span>' : '';
+        const fomcBadge = (/FOMC/i.test(t) && !String(ev.kind || '').includes('결정'))
+          ? '<span class="px-1 py-0.2 rounded text-[9.5px] font-extrabold bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 ml-1">연준회의</span>'
+          : '';
         return `
           <div onclick="openCalendarEventModal('${escapeHtml(ev.id)}')" 
                class="p-3 rounded-xl bg-stone-50 dark:bg-slate-950 border ${isImp ? 'border-amber-400 ring-1 ring-amber-400/30' : 'border-stone-200 dark:border-slate-800'} ${isPast ? 'opacity-65' : ''} hover:border-emerald-400 transition cursor-pointer shadow-2xs group">
@@ -2750,8 +2759,10 @@
 
       const stocksBox = document.getElementById('calModalStocksBox');
       if (stocksBox) {
-        if (ev.stocks) {
-          const list = Array.isArray(ev.stocks) ? ev.stocks : String(ev.stocks).split(/[\s,]+/);
+        const list = Array.isArray(ev.stocks)
+          ? ev.stocks.filter(Boolean)
+          : (ev.stocks ? String(ev.stocks).split(/[\s,]+/).filter(Boolean) : []);
+        if (list.length > 0) {
           stocksBox.innerHTML = '<span class="text-[11px] text-stone-400 font-bold mr-1">관련종목:</span>' + list.map(stk => `
             <span class="px-2 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-200 font-bold text-xs border border-stone-200 dark:border-slate-700">${escapeHtml(stk)}</span>
           `).join(' ');
@@ -2887,17 +2898,25 @@
           renderMorningHotChips(resIssues.hot_mentions || []);
           renderDrawerIssues(resIssues.issues || []);
           const count = (resIssues.issues || []).length;
+          const dateLabel = resIssues.issue_date ? `${resIssues.issue_date} · ` : '';
           const countEl1 = document.getElementById('morningIssuesCount');
-          if (countEl1) countEl1.innerText = count;
+          if (countEl1) countEl1.innerText = `${dateLabel}${count}`;
           const countEl2 = document.getElementById('issuesDrawerCountBadge');
-          if (countEl2) countEl2.innerText = `${count}건`;
+          if (countEl2) countEl2.innerText = `${dateLabel}${count}건`;
         }
 
         if (resWatchlist && resWatchlist.status === 'ok') {
           sihwangWatchlistData = resWatchlist;
+          const isMktOpen = resWatchlist.is_market_open === true;
+          const topThTitle = document.getElementById('topThemesTitle');
+          if (topThTitle) topThTitle.innerText = isMktOpen ? '🔥 실시간 주도 테마 TOP 6' : '🔥 주도 테마 TOP 6';
+          const bTitle = document.getElementById('boardTitleText');
+          if (bTitle) bTitle.innerText = isMktOpen ? '61섹터 실시간 수급 전광판' : '61섹터 수급 전광판 (장마감)';
           const timeBadge = document.getElementById('boardTimeBadge');
-          if (timeBadge && resWatchlist.updated_at) {
-            timeBadge.innerText = `${resWatchlist.updated_at} KST`;
+          if (timeBadge) {
+            timeBadge.innerText = resWatchlist.market
+              ? `${resWatchlist.market} · ${resWatchlist.updated_at || ''}`
+              : `${resWatchlist.updated_at || ''} KST`;
           }
           if (resWatchlist.overlap_stats) {
             const o2 = document.getElementById('statOverlap2');
@@ -2931,11 +2950,20 @@
       }
 
       container.innerHTML = hotMentions.map(m => `
-        <button onclick="searchStockInNews('${escapeHtml(m.name)}')" class="ctrl-pill !py-1 !px-2.5 shrink-0" title="기사 스트림에서 '${escapeHtml(m.name)}' 검색">
+        <button onclick="openIssuesForStock('${escapeHtml(m.name)}')" class="ctrl-pill !py-1 !px-2.5 shrink-0" title="장전 핵심이슈에서 '${escapeHtml(m.name)}' 브리핑 보기">
           <span>${escapeHtml(m.name)}</span>
           <span class="pill pill-emerald mono !px-1.5 !py-0 !text-[10px]">${m.count}</span>
         </button>
       `).join('');
+    }
+
+    function openIssuesForStock(stockName) {
+      toggleIssuesDrawer(true);
+      const input = document.getElementById('issuesSearchInput');
+      if (input) {
+        input.value = stockName;
+        filterIssues();
+      }
     }
 
     function toggleIssuesDrawer(force) {
@@ -3396,9 +3424,14 @@
 
       const ratioEl = document.getElementById('metricRatio');
       if (ratioEl) {
-        const rto = data.ratio_pct || 0;
-        ratioEl.innerText = `${rto > 0 ? '+' : ''}${Number(rto).toFixed(2)}%`;
-        ratioEl.className = `font-mono text-sm font-bold ${rto > 0 ? 'text-[#d42c2c]' : (rto < 0 ? 'text-[#1a56b0]' : 'text-stone-700 dark:text-stone-300')} mt-0.5`;
+        const rto = (data.supply_cap_pct !== undefined && data.supply_cap_pct !== null) ? data.supply_cap_pct : null;
+        if (rto !== null) {
+          ratioEl.innerText = `${rto > 0 ? '+' : ''}${Number(rto).toFixed(2)}%`;
+          ratioEl.className = `font-mono text-sm font-bold ${rto > 0 ? 'text-[#d42c2c]' : (rto < 0 ? 'text-[#1a56b0]' : 'text-stone-700 dark:text-stone-300')} mt-0.5`;
+        } else {
+          ratioEl.innerText = '-';
+          ratioEl.className = 'font-mono text-sm font-bold text-stone-700 dark:text-stone-300 mt-0.5';
+        }
       }
 
       const forEl = document.getElementById('metricForeign');
@@ -4376,6 +4409,8 @@
             borderColor: isDark ? '#1f2d3d' : '#e5e7eb',
             timeVisible: true,
             secondsVisible: false,
+            rightOffset: 6,
+            fixRightEdge: true,
           },
           localization: {
             timeFormatter: (unixTs) => {
@@ -5012,7 +5047,23 @@
       }
 
       loadData(false);
-      loadSihwangData(false);
+      // 초기 진입 시에는 가벼운 장전 핵심이슈만 로드 (전광판·선물·캘린더는 해당 탭 진입 시 지연 로딩으로 대역폭 절감)
+      fetch(`/api/sihwang/issues?_t=${Date.now()}`, { cache: 'no-store' })
+        .then(r => r.json())
+        .then(resIssues => {
+          if (resIssues && resIssues.status === 'ok') {
+            sihwangIssuesData = resIssues;
+            renderMorningHotChips(resIssues.hot_mentions || []);
+            renderDrawerIssues(resIssues.issues || []);
+            const count = (resIssues.issues || []).length;
+            const dateLabel = resIssues.issue_date ? `${resIssues.issue_date} · ` : '';
+            const countEl1 = document.getElementById('morningIssuesCount');
+            if (countEl1) countEl1.innerText = `${dateLabel}${count}`;
+            const countEl2 = document.getElementById('issuesDrawerCountBadge');
+            if (countEl2) countEl2.innerText = `${dateLabel}${count}건`;
+          }
+        })
+        .catch(() => {});
 
       if ("Notification" in window && Notification.permission === "default" && desktopNotifEnabled) {
         Notification.requestPermission();
@@ -5033,12 +5084,6 @@
           loadAftermarketData(false);
         }
       }, 60000);
-
-      // 백그라운드 사전 로딩 (사용자가 탭 클릭 시 0.001초 즉시 표출)
-      setTimeout(() => {
-        loadFuturesAndMacroData(false);
-        loadCalendarData(currentCalMonth, false);
-      }, 1500);
 
       // 백그라운드 뉴스 업데이트 (탭이 보일 때만 3분 주기)
       setInterval(() => {
