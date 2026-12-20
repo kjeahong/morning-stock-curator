@@ -449,23 +449,12 @@ def api_aftermarket():
 
 @app.route('/api/refresh', method=['GET', 'POST'])
 def api_refresh():
+    if IS_PRODUCTION and not _is_admin_request():
+        response.status = 403
+        return json_response({'status': 'error', 'message': '관리자 인증이 필요합니다.'})
     try:
         ip = _client_ip()
         now_ts = time.time()
-        if IS_PRODUCTION and not _is_admin_request():
-            last_ts = _refresh_ip_tracker.get(ip, 0.0)
-            if now_ts - last_ts < 120:
-                # 운영 환경에서 비관리자의 빈번한 전체 재수집 요청은 캐시된 데이터를 반환하고 과부하 방지
-                news = collector.get_all_news(force_refresh=False)
-                indices = collector.get_market_indices()
-                return json_response({
-                    'status': 'ok',
-                    'cached': True,
-                    'news_count': len(news),
-                    'news': news,
-                    'indices': indices,
-                })
-        _refresh_ip_tracker[ip] = now_ts
         collector._cache['news'] = []
         collector._cache['indices'] = {}
         collector._cache['last_news_time'] = 0

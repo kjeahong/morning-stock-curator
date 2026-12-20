@@ -2367,10 +2367,10 @@
           const pts = it.points || [];
           const L = pts[pts.length - 1];
           const P = pts[pts.length - 2];
+          const monthly = it.key === "semi_export";
           const d1 = (it.live_chg_pct !== undefined && it.live_chg_pct !== null)
             ? Number(it.live_chg_pct)
-            : ((L && P && (!it.d1_gap_days || it.d1_gap_days <= 4)) ? macroPct(L[1], P[1]) : null);
-          const monthly = it.key === "semi_export";
+            : ((L && P && (monthly || !it.d1_gap_days || it.d1_gap_days <= 4)) ? macroPct(L[1], P[1]) : null);
           const last30 = pts.slice(-30);
           const d30 = monthly ? d1 : (last30.length > 1 ? macroPct(L[1], last30[0][1]) : null);
           let periodLbl = '30일';
@@ -2435,10 +2435,10 @@
             const pts = it.points || [];
             const L = pts[pts.length - 1];
             const P = pts[pts.length - 2];
+            const monthly = it.key === "semi_export";
             const d1 = (it.live_chg_pct !== undefined && it.live_chg_pct !== null)
               ? Number(it.live_chg_pct)
-              : ((L && P && (!it.d1_gap_days || it.d1_gap_days <= 4)) ? macroPct(L[1], P[1]) : null);
-            const monthly = it.key === "semi_export";
+              : ((L && P && (monthly || !it.d1_gap_days || it.d1_gap_days <= 4)) ? macroPct(L[1], P[1]) : null);
             const last30 = pts.slice(-30);
             const svgHtml = monthly ? renderBarSvg(last30, 240, 50) : renderLineSvg(last30, 240, 50);
 
@@ -2731,8 +2731,13 @@
       const renderEventCard = (ev, isPast = false) => {
         const isImp = ev.important;
         const t = ev.title || '';
+        const hasBoth = t.includes('한·미') || (t.includes('🇰🇷') && t.includes('🇺🇸'));
         const isUs = /FOMC|미국|미 |CPI|PCE|GDP|고용|마이크론|엔비디아|애플|테슬라|실업|산타랠리/.test(t) || t.includes('🇺🇸');
-        const mktTag = isUs ? '<span class="text-[10px] mr-1" title="미국 일정">🇺🇸</span>' : '<span class="text-[10px] mr-1" title="국내 일정">🇰🇷</span>';
+        const mktTag = (t.includes('🇰🇷') || t.includes('🇺🇸'))
+          ? ''
+          : (hasBoth
+              ? '<span class="text-[10px] mr-1" title="한·미 공통 일정">🇰🇷🇺🇸</span>'
+              : (isUs ? '<span class="text-[10px] mr-1" title="미국 일정">🇺🇸</span>' : '<span class="text-[10px] mr-1" title="국내 일정">🇰🇷</span>'));
         const fomcBadge = (/FOMC/i.test(t) && !String(ev.kind || '').includes('FOMC'))
           ? '<span class="px-1 py-0.2 rounded text-[9.5px] font-extrabold bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 ml-1">연준회의</span>'
           : '';
@@ -3046,7 +3051,7 @@
 
         const groupsHtml = (iss.stock_groups || []).map(grp => {
           const chips = (grp.stocks || []).map(c => `
-            <button onclick="searchStockInNews('${escapeHtml(c.name)}'); toggleIssuesDrawer(false);" class="ctrl-pill !py-0.5 !px-2 !text-[11px] ${c.is_hot ? 'active-emerald' : ''}" title="뉴스 검색">
+            <button onclick="openIssuesForStock('${escapeHtml(c.name)}')" class="ctrl-pill !py-0.5 !px-2 !text-[11px] ${c.is_hot ? 'active-emerald' : ''}" title="장전 핵심이슈에서 '${escapeHtml(c.name)}' 필터">
               ${escapeHtml(c.name)}
             </button>
           `).join(' ');
@@ -4028,7 +4033,7 @@
 
       try {
         const ts = Date.now();
-        const endpoint = force ? `/api/refresh?_t=${ts}` : `/api/news?_t=${ts}`;
+        const endpoint = (force && isAdminUnlocked()) ? `/api/refresh?_t=${ts}` : `/api/news?_t=${ts}`;
         const res = await fetch(endpoint, { cache: 'no-store' }).then(r => r.json());
         if (res.status === 'ok') {
           const newItems = res.news || [];
