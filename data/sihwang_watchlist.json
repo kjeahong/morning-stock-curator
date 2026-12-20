@@ -8524,7 +8524,7 @@
     {
       "avg_rate": -1.59,
       "broad": false,
-      "count": 12,
+      "count": 11,
       "name": "엔터",
       "rows": [
         {
@@ -8643,17 +8643,6 @@
           "name": "스튜디오드래곤",
           "price": 28500,
           "rate": -2.73,
-          "overlap_count": 1,
-          "overlap_themes": [
-            "엔터"
-          ]
-        },
-        {
-          "code": "299900",
-          "eok": null,
-          "name": "위지윅스튜디오",
-          "price": null,
-          "rate": null,
           "overlap_count": 1,
           "overlap_themes": [
             "엔터"
@@ -11962,9 +11951,6 @@
       "엔터"
     ],
     "253450": [
-      "엔터"
-    ],
-    "299900": [
       "엔터"
     ],
     "293490": [

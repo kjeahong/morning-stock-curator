@@ -448,10 +448,17 @@ def api_refresh():
         now_ts = time.time()
         if IS_PRODUCTION and not _is_admin_request():
             last_ts = _refresh_ip_tracker.get(ip, 0.0)
-            if now_ts - last_ts < 45:
-                wait_s = int(45 - (now_ts - last_ts))
-                response.status = 429
-                return json_response({'status': 'error', 'message': f'잠시 후({wait_s}초 뒤) 다시 새로고침해 주세요.'})
+            if now_ts - last_ts < 120:
+                # 운영 환경에서 비관리자의 빈번한 전체 재수집 요청은 캐시된 데이터를 반환하고 과부하 방지
+                news = collector.get_all_news(force_refresh=False)
+                indices = collector.get_market_indices()
+                return json_response({
+                    'status': 'ok',
+                    'cached': True,
+                    'news_count': len(news),
+                    'news': news,
+                    'indices': indices,
+                })
         _refresh_ip_tracker[ip] = now_ts
         collector._cache['news'] = []
         collector._cache['indices'] = {}
@@ -635,6 +642,14 @@ if __name__ == '__main__':
     
     # HTS 위 속보 오버레이 백그라운드 감시 스레드 시작
     threading.Thread(target=background_news_watcher, daemon=True).start()
+    # 서버 시작 직후 야간선물·매크로 캐시 백그라운드 1회 프리워밍 (첫 탭 진입 지연 최소화)
+    def _warmup_caches():
+        try:
+            collector.get_charts_data(force_refresh=False)
+            collector.get_macro_data(force_refresh=False)
+        except Exception:
+            pass
+    threading.Thread(target=_warmup_caches, daemon=True).start()
     
     # 멀티스레드 WSGI 서버 어댑터 (동시 접속 및 모바일 제자 접속 시 블로킹 방지)
     from wsgiref.simple_server import WSGIServer, make_server

@@ -183,9 +183,9 @@
     }
     @media (max-width: 640px) {
       .header-inner { padding: 10px 10px 0; }
-      .main-nav { gap: 4px; flex-wrap: nowrap; }
-      .main-nav-tabs { flex: 1 1 0%; min-width: 0; overflow-x: auto !important; -webkit-overflow-scrolling: touch; }
-      .mnav-tab { padding: 8px 8px; font-size: 12px; flex: 0 0 auto; }
+      .main-nav { gap: 4px; flex-wrap: nowrap; position: relative; }
+      .main-nav-tabs { flex: 1 1 0%; min-width: 0; overflow-x: auto !important; -webkit-overflow-scrolling: touch; mask-image: linear-gradient(to right, #000 88%, transparent 100%); -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%); padding-right: 14px; }
+      .mnav-tab { padding: 8px 7px; font-size: 12px; flex: 0 0 auto; }
       #btnSisterNavHeader { display: none !important; }
       .page-container { padding: 12px 12px 28px; }
     }
@@ -482,7 +482,7 @@
         </div>
         <button onclick="toggleIssuesDrawer()" class="ctrl-pill active-emerald shrink-0" title="장전 핵심이슈 및 관련주 브리핑 패널 열기">
           <i class="fa-regular fa-newspaper text-xs"></i>
-          <span>장전 핵심이슈 (<span id="morningIssuesCount">0</span>건)</span>
+          <span>장전 핵심이슈 (<span id="morningIssuesCount">불러오는 중</span>)</span>
         </button>
       </section>
 
@@ -595,7 +595,7 @@
         <section class="mil-card !p-4 lg:col-span-7 flex flex-col justify-between">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <div class="flex items-center gap-2">
-              <span class="text-sm font-black">💰 시장 주도주 실시간 TOP 10</span>
+              <span id="topStocksTitle" class="text-sm font-black">💰 시장 주도주 TOP 10</span>
               <span class="text-[11px]" style="color:var(--text-muted);">클릭 시 캔들차트·수급 X-Ray</span>
             </div>
             <div class="seg-tabs">
@@ -1009,7 +1009,7 @@
           <span>·</span>
           <a href="https://t.me/cmng_lab" target="_blank" rel="noopener" style="color:var(--text-muted); text-decoration:none;">📢 텔레그램 채널 (t.me/cmng_lab)</a>
         </div>
-        <button id="footerAdminBtn" onclick="openAdminPinModal()" class="text-[11px] px-2.5 py-1 rounded-full transition" style="background:var(--bg-subtle); border:1px solid var(--border); color:var(--text-muted);" title="관리자 데스크 잠금 해제 (Ctrl+Shift+M)">
+        <button id="footerAdminBtn" onclick="openAdminPinModal()" class="hidden text-[11px] px-2.5 py-1 rounded-full transition" style="background:var(--bg-subtle); border:1px solid var(--border); color:var(--text-muted);" title="관리자 데스크 잠금 해제 (Ctrl+Shift+M)">
           🔒 관리자
         </button>
       </div>
@@ -1496,8 +1496,13 @@
         else btnMaster.classList.add('hidden');
       }
       if (footBtn) {
-        footBtn.innerText = unlocked ? '👑 집무실 활성됨' : '🔒 관리자';
-        footBtn.style.color = unlocked ? 'var(--amber)' : 'var(--text-muted)';
+        if (unlocked) {
+          footBtn.classList.remove('hidden');
+          footBtn.innerText = '👑 집무실 활성됨';
+          footBtn.style.color = 'var(--amber)';
+        } else {
+          footBtn.classList.add('hidden');
+        }
       }
     }
 
@@ -2336,6 +2341,13 @@
           const monthly = it.key === "semi_export";
           const last30 = pts.slice(-30);
           const d30 = monthly ? d1 : (last30.length > 1 ? macroPct(L[1], last30[0][1]) : null);
+          let periodLbl = '30일';
+          if (monthly) {
+            periodLbl = '전년비';
+          } else if (last30.length > 1) {
+            const spanDays = Math.round((new Date(L[0]) - new Date(last30[0][0])) / 86400000);
+            if (spanDays > 45) periodLbl = `${macroMd(last30[0][0])}~`;
+          }
           const svgHtml = monthly ? renderBarSvg(last30, 240, 56) : renderLineSvg(last30, 240, 56);
 
           return `
@@ -2351,7 +2363,7 @@
                 <span class="mono text-xl font-black">${L ? macroFmt(L[1]) : "-"}</span>
                 <div class="text-right">
                   <span class="mono text-xs font-black ${macroCls(d1)}">${d1 !== null ? macroSgn(d1) : '-'}</span>
-                  <span class="text-[10.5px] block" style="color:var(--text-muted);">${monthly ? '전년비' : '30일'} <b class="${macroCls(d30)}">${macroSgn(d30)}</b></span>
+                  <span class="text-[10.5px] block" style="color:var(--text-muted);">${periodLbl} <b class="${macroCls(d30)}">${macroSgn(d30)}</b></span>
                 </div>
               </div>
               <div class="h-12 w-full my-1">${svgHtml}</div>
@@ -2689,7 +2701,7 @@
         const t = ev.title || '';
         const isUs = /FOMC|미국|미 |CPI|PCE|GDP|고용|마이크론|엔비디아|애플|테슬라|실업|산타랠리/.test(t) || t.includes('🇺🇸');
         const mktTag = isUs ? '<span class="text-[10px] mr-1" title="미국 일정">🇺🇸</span>' : '<span class="text-[10px] mr-1" title="국내 일정">🇰🇷</span>';
-        const fomcBadge = (/FOMC/i.test(t) && !String(ev.kind || '').includes('결정'))
+        const fomcBadge = (/FOMC/i.test(t) && !String(ev.kind || '').includes('FOMC'))
           ? '<span class="px-1 py-0.2 rounded text-[9.5px] font-extrabold bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 ml-1">연준회의</span>'
           : '';
         return `
@@ -2900,7 +2912,7 @@
           const count = (resIssues.issues || []).length;
           const dateLabel = resIssues.issue_date ? `${resIssues.issue_date} · ` : '';
           const countEl1 = document.getElementById('morningIssuesCount');
-          if (countEl1) countEl1.innerText = `${dateLabel}${count}`;
+          if (countEl1) countEl1.innerText = `${dateLabel}${count}건`;
           const countEl2 = document.getElementById('issuesDrawerCountBadge');
           if (countEl2) countEl2.innerText = `${dateLabel}${count}건`;
         }
@@ -2910,6 +2922,8 @@
           const isMktOpen = resWatchlist.is_market_open === true;
           const topThTitle = document.getElementById('topThemesTitle');
           if (topThTitle) topThTitle.innerText = isMktOpen ? '🔥 실시간 주도 테마 TOP 6' : '🔥 주도 테마 TOP 6';
+          const topStTitle = document.getElementById('topStocksTitle');
+          if (topStTitle) topStTitle.innerText = isMktOpen ? '💰 시장 주도주 실시간 TOP 10' : `💰 시장 주도주 TOP 10 (${resWatchlist.market || '장마감'})`;
           const bTitle = document.getElementById('boardTitleText');
           if (bTitle) bTitle.innerText = isMktOpen ? '61섹터 실시간 수급 전광판' : '61섹터 수급 전광판 (장마감)';
           const timeBadge = document.getElementById('boardTimeBadge');
@@ -3943,25 +3957,14 @@
       const box = document.getElementById('recentBreakingList');
       if (!sec || !box) return;
 
-      // 최근 60분(3600초) 이내 도착한 실시간 증시 속보만 상단 고정 (오래된 기사/휴장 오보 차단)
+      // 최근 60분(3600초) 이내 도착한 실시간 증시 속보를 allNews(스트림 동일 소스)에서 직접 추출 → HUD와 스트림 최상단 시각 100% 일치
       const nowSec = Math.floor(Date.now() / 1000);
       const isWithin60m = (it) => {
         if (!it) return false;
         if (it.timestamp) return (nowSec - Number(it.timestamp)) <= 3600;
         return it.age_sec !== undefined && it.age_sec <= 3600;
       };
-      const freshNaver = allNews.filter(n => (n.channel === 'naver' || !n.channel) && isWithin60m(n));
-      const merged = [];
-      const seen = new Set();
-      [...recentHudHistory.filter(isWithin60m), ...freshNaver].forEach(it => {
-        if (!it || !it.id || seen.has(it.id)) return;
-        const latestCopy = allNews.find(x => x.id === it.id);
-        if (!latestCopy) return;
-        seen.add(it.id);
-        merged.push(latestCopy);
-      });
-
-      const topRecent = merged.slice(0, 4);
+      const topRecent = allNews.filter(isWithin60m).slice(0, 4);
       currentHudNewsIds = new Set(topRecent.map(x => x.id));
       if (!topRecent.length) {
         sec.classList.add('hidden');
@@ -4112,9 +4115,6 @@
       const nowTimestamp = now.getTime() / 1000;
 
       const filtered = allNews.filter(n => {
-        if (!qLower && selectedTheme === 'all' && selectedTime === 'all' && currentHudNewsIds.has(n.id)) {
-          return false;
-        }
         if (selectedTheme !== 'all') {
           if (!n.tags || !n.tags.includes(selectedTheme)) return false;
         }
@@ -4499,9 +4499,11 @@
         const dirCls = isUp ? 'up' : 'down';
         const pillCls = isUp ? 'pill-up' : 'pill-down';
         const logoHtml = stockLogoHtml(c.logo_sym || c.ticker, c.name, c.market === 'FUT' ? 'FUT' : 'US', false);
+        const badgeStr = String(c.badge || '');
+        const hasDateInBadge = /\d{2}\/\d{2}/.test(badgeStr);
         const dtM = String(c.time_info || '').match(/(\d{2}\/\d{2})/);
-        const datePrefix = (dtM && dtM[1] !== todayMmDd && !String(c.badge || '').includes(dtM[1])) ? `${dtM[1]} ` : '';
-        const badgeText = `${datePrefix}${c.badge || ''}`;
+        const datePrefix = (!hasDateInBadge && dtM && dtM[1] !== todayMmDd) ? `${dtM[1]} ` : '';
+        const badgeText = `${datePrefix}${badgeStr}`;
 
         return `
           <div class="mil-card !p-4 space-y-2.5 transition hover:-translate-y-0.5">
@@ -5058,7 +5060,7 @@
             const count = (resIssues.issues || []).length;
             const dateLabel = resIssues.issue_date ? `${resIssues.issue_date} · ` : '';
             const countEl1 = document.getElementById('morningIssuesCount');
-            if (countEl1) countEl1.innerText = `${dateLabel}${count}`;
+            if (countEl1) countEl1.innerText = `${dateLabel}${count}건`;
             const countEl2 = document.getElementById('issuesDrawerCountBadge');
             if (countEl2) countEl2.innerText = `${dateLabel}${count}건`;
           }

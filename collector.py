@@ -1278,6 +1278,14 @@ def get_charts_data(force_refresh=False):
             print(f"Card fetch error ({sym}): {ex}")
 
         is_up = chg >= 0
+        us_date = ''
+        try:
+            if item["market"] == "US" and 'hist' in locals() and not hist.empty:
+                us_date = hist.index[-1].strftime('%m/%d')
+        except Exception:
+            us_date = ''
+        if item["market"] == "US" and us_date:
+            session_badge = f"미국 {us_date} 정규장 {pct:+.2f}%"
         time_info = f"최근 체결 {last_candle_kst} (KST) · 15분봉 추이"
 
         return {
@@ -2860,7 +2868,7 @@ def get_macro_data(force_refresh=False):
         if last_dt_str:
             try:
                 d_parsed = datetime.strptime(last_dt_str[:10], '%Y-%m-%d').date()
-                max_age = 45 if it.get('key') == 'semi_export' else 5
+                max_age = 45 if it.get('key') == 'semi_export' else 3
                 is_stale = (today_dt - d_parsed).days > max_age
                 if len(pts) >= 2:
                     d_prev = datetime.strptime(str(pts[-2][0])[:10], '%Y-%m-%d').date()
