@@ -3247,7 +3247,7 @@ def get_calendar_data(month=None, force_refresh=False):
 
     today_ymd = now_kst().strftime('%Y-%m-%d')
     data = _load_json_safe(cache_file)
-    if data and data.get('events') is not None:
+    if data and data.get('events'):
         data['status'] = 'ok'
         data['month'] = month
         data['today'] = today_ymd
