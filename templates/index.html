@@ -1709,8 +1709,20 @@
         'bottom-right': '우측 하단 (기본 추천)'
       };
       
-      // 위치 변경 시 웹 토스트 표시
+      // 위치 변경 시 웹 토스트 표시 (+ 로컬 PC 서버일 경우 데스크톱 HUD 테스트)
       showToast('🎯 알림 위치 변경 완료', `앞으로 속보 알림이 [${posNames[toastPosition]}]에 표시됩니다.`);
+      if (['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        fetch('/api/trigger_hud', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `[알림 위치 설정 완료] 화면 ${posNames[toastPosition]}에 속보 HUD가 표시됩니다.`,
+            source: '모닝큐레이터',
+            link: window.location.origin,
+            position: toastPosition
+          })
+        }).catch(() => {});
+      }
     }
 
     function updateToastPositionUI() {
@@ -5071,29 +5083,29 @@
         Notification.requestPermission();
       }
 
-      // 주기적 자동 갱신 (탭이 보일 때만 60초 주기 갱신 — Render 대역폭 절약)
+      // 주기적 자동 갱신 (탭이 보이거나 알림 ON 상태일 때 60초 주기 갱신 — 창을 내려도 알림 ON이면 속보 수신)
       setInterval(() => {
-        if (document.hidden) return;
+        if (document.hidden && !desktopNotifEnabled) return;
         if (appMode === 'morning') {
           loadData(false);
-        } else if (appMode === 'sihwang') {
+        } else if (appMode === 'sihwang' && !document.hidden) {
           loadSihwangData(false);
-        } else if (appMode === 'charts') {
+        } else if (appMode === 'charts' && !document.hidden) {
           loadChartsData(false);
-        } else if (appMode === 'futures') {
+        } else if (appMode === 'futures' && !document.hidden) {
           loadFuturesAndMacroData(false);
-        } else if (appMode === 'aftermarket') {
+        } else if (appMode === 'aftermarket' && !document.hidden) {
           loadAftermarketData(false);
         }
       }, 60000);
 
-      // 백그라운드 뉴스 업데이트 (탭이 보일 때만 3분 주기)
+      // 백그라운드 뉴스 업데이트 (다른 탭에 있거나 창이 내려져 있어도 알림 ON이면 2분 주기 체크)
       setInterval(() => {
-        if (document.hidden) return;
+        if (document.hidden && !desktopNotifEnabled) return;
         if (appMode !== 'morning') {
           loadData(false);
         }
-      }, 180000);
+      }, 120000);
     });
   </script>
   <!-- ================= [대형 매크로 1년 인터랙티브 차트 모달] ================= -->
